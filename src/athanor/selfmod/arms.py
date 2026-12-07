@@ -60,6 +60,7 @@ def summarize(rs: Sequence[Dict[str, Any]], steps: int) -> Dict[str, Any]:
         "commits": int(sum(r["commits"] for r in rs)),
         "regressions": int(sum(r["regressions"] for r in rs)),
         "validity_rejections": int(sum(r["validity_rejections"] for r in rs)),
+        "invariant_rejections": int(sum(r.get("invariant_rejections", 0) for r in rs)),
     }
 
 

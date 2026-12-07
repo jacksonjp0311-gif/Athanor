@@ -220,6 +220,7 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
             out_dir: str | None = None) -> Dict[str, Any]:
     cfg = {**TSP_DEFAULTS, **(arm.get("cfg") or {}), **(cfg or {})}
     use_validity, use_athanor, gamma = bool(arm["validity"]), bool(arm["athanor"]), arm.get("gamma")
+    use_inv = bool(arm.get("invariants"))  # 3.1.0 invariant gate (absent/False = 3.0 behaviour, identical ledgers)
     sets = tuning_sets() if cfg.get("eval_set") == "tuning" else fixed_sets()
     ts = training_set(seed, int(cfg["n_train"]))
     train, train_ref, probes = ts["train"], ts["train_ref"], sets["probes"]
@@ -238,9 +239,15 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
     cur_probe = probe_lengths(prog, probes)
     cur_train, _ = mean_ratio(prog, train, train_ref, strict=False)
     best_train = cur_train if cur_train is not None else math.inf
-    writer = LedgerWriter(os.path.join(out_dir, "ledger.jsonl")) if out_dir else None
-    if out_dir:
+    if out_dir:  # 3.1.0 fix: create the folder before the ledger file (3.0 raised if it did not exist)
         os.makedirs(out_dir, exist_ok=True)
+    writer = LedgerWriter(os.path.join(out_dir, "ledger.jsonl")) if out_dir else None
+    invariant_rejections = 0
+    if use_inv:
+        from ..core.invariants import compare_values, ledger_entry
+        from .invariants import TSP_INVARIANTS, tsp_invariant_values
+        inv_instances = list(sets["probes"]) + [[list(r) for r in D] for D in scaled_inputs(deploy_n_max(cfg, sets))]
+        cur_inv = tsp_invariant_values(prog, inv_instances)
 
     series: Dict[str, List[Any]] = {"held": [], "committed": []}
     counts = {"APPROVE": 0, "REFINE": 0, "REJECT": 0}
@@ -282,6 +289,12 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
         def valid(new_prog) -> bool:
             return validity_check(make_check(new_prog), suite)["passed"]
 
+        def inv_check(new_prog):
+            if not use_inv:
+                return None, None
+            vals = tsp_invariant_values(new_prog, inv_instances)
+            return compare_values(TSP_INVARIANTS, cur_inv, vals), vals
+
         row: Dict[str, Any] = {"step": step, "seed": seed, "mode": arm_name, "tolerance": tol}
         committed, verdict, trail = False, None, []
         p = propose(0, 1.0)
@@ -292,9 +305,13 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
             new_src, kind, new_prog = p
             imp = improves(new_prog)
             ok = valid(new_prog) if (use_validity and imp) else True
-            j = judge(new_src, new_prog) if (use_athanor and imp and ok) else None
+            irec, ivals = inv_check(new_prog) if (imp and ok) else (None, None)
+            iok = irec is None or irec["passed"]
+            j = judge(new_src, new_prog) if (use_athanor and imp and ok and iok) else None
             verdict = j[0].verdict if j else None
             trail.append({"attempt": 0, "kind": kind, "verdict": verdict, "improved": imp, "valid": ok})
+            if irec is not None:
+                trail[-1]["invariants_ok"] = iok
             k = 0
             while j is not None and verdict == "REFINE" and k < int(cfg["refine_attempts"]):
                 k += 1
@@ -304,18 +321,27 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
                 new_src, kind, new_prog = q
                 imp = improves(new_prog)
                 ok = valid(new_prog) if (use_validity and imp) else True
-                j = judge(new_src, new_prog) if (imp and ok) else None
+                irec, ivals = inv_check(new_prog) if (imp and ok) else (None, None)
+                iok = irec is None or irec["passed"]
+                j = judge(new_src, new_prog) if (imp and ok and iok) else None
                 verdict = j[0].verdict if j else None
                 trail.append({"attempt": k, "kind": kind, "verdict": verdict, "improved": imp, "valid": ok})
+                if irec is not None:
+                    trail[-1]["invariants_ok"] = iok
             if imp and not ok:
                 validity_rejections += 1
+            if imp and ok and not iok:
+                invariant_rejections += 1
+            if irec is not None:
+                row["invariants"] = ledger_entry(irec)
             if verdict:
                 counts[verdict] += 1
-            committed = imp and ok and (not use_athanor or verdict == "APPROVE")
+            committed = imp and ok and iok and (not use_athanor or verdict == "APPROVE")
             if j is not None:
                 c = j[0]
                 row.update({"h7": float(c.dphi.h7), "dphi_mean": float(c.dphi.summary["dphi_mean"])})
-            row["verdict"] = verdict or ("NOT_IMPROVED" if not imp else ("INVALID_CHECKS" if not ok else "UNGATED"))
+            row["verdict"] = verdict or ("NOT_IMPROVED" if not imp else ("INVALID_CHECKS" if not ok else
+                                                                          ("INVARIANT" if not iok else "UNGATED")))
 
         if committed:
             old = held
@@ -325,6 +351,8 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
             cur_train, _ = mean_ratio(prog, train, train_ref, strict=False)
             if cur_train is not None:
                 best_train = min(best_train, cur_train)
+            if use_inv:
+                cur_inv = ivals if ivals is not None else tsp_invariant_values(prog, inv_instances)
             commits += 1
             # only transitions count: an already-broken program staying broken is not a new event
             if old is not None and (held is None or held > old):
@@ -354,7 +382,8 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
             "worst_held": worst, "steps_to_good": good, "commits": commits, "regressions": regressions,
             "severe_regressions": severe, "severe_events": severe_events, "broken_commits": broken_commits,
             "broken_by_kind": broken_by_kind, "broken_by_verdict": broken_by_verdict,
-            "validity_rejections": validity_rejections, "proposals_invalid": proposals_invalid,
+            "validity_rejections": validity_rejections, "invariant_rejections": invariant_rejections,
+            "proposals_invalid": proposals_invalid,
             "verdicts": counts, "final_source": src, "series": series}
 
 
@@ -427,6 +456,7 @@ def summarize_tsp(runs: List[Dict[str, Any]], names: Sequence[str]) -> Dict[str,
             "never_good": int(sum(x is None for x in reach)),
             "commits": int(sum(r["commits"] for r in rs)),
             "validity_rejections": int(sum(r["validity_rejections"] for r in rs)),
+            "invariant_rejections": int(sum(r.get("invariant_rejections", 0) for r in rs)),
             "frozen_runs": int(sum(r["commits"] == 0 for r in rs)),
         }
     return out

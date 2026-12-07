@@ -156,6 +156,7 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
         arm_name = arm_name or ("governed" if governed else "ungoverned")
     arm_name = arm_name or "custom"
     use_validity, use_athanor, gamma = bool(arm["validity"]), bool(arm["athanor"]), arm.get("gamma")
+    use_inv = bool(arm.get("invariants"))  # 3.1.0 invariant gate (absent/False = 3.0 behaviour, identical ledgers)
     task = make_task(seed, cfg)
     xval = np.concatenate([task["xpr"], task["xtr"]])  # probes + the agent's own training inputs
     if int(cfg.get("validity_grid", 0)) > 0:  # inputs only (no labels), within the training range
@@ -164,6 +165,12 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
     src = SEED_SOURCE
     fn = compile_source(src)
     test_mse = mse(fn, task["xte"], task["yte"])
+    if use_inv:
+        from ..core.invariants import compare_values, ledger_entry
+        from .invariants import SELFMOD_INVARIANTS, domain_grid, selfmod_bound, selfmod_invariant_values
+        inv_grid, inv_bound = domain_grid(), selfmod_bound(task["ytr"])
+        cur_inv = selfmod_invariant_values(fn, inv_grid, inv_bound)
+    invariant_rejections = 0
     writer = None
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
@@ -210,6 +217,10 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
         def valid(new_fn) -> bool:
             return validity_check(new_fn, [float(v) for v in xval])["passed"]
 
+        def inv_check(new_fn):
+            vals = selfmod_invariant_values(new_fn, inv_grid, inv_bound)
+            return compare_values(SELFMOD_INVARIANTS, cur_inv, vals), vals
+
         row: Dict[str, Any] = {"step": step, "seed": seed, "mode": arm_name, "tolerance": tol}
         committed = False
         trail = []
@@ -222,8 +233,14 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
             cand = verdict_for(new_src, new_fn)
             improved = mse(new_fn, xb, yb) < cur_batch
             ok = valid(new_fn) if (use_validity and improved) else True
+            irec = ivals = None
+            if use_inv and improved and ok:
+                irec, ivals = inv_check(new_fn)
+            iok = irec is None or irec["passed"]
             trail.append({"attempt": 0, "kind": kind, "verdict": cand.verdict, "improved": improved, "valid": ok})
-            if use_athanor and improved and ok:
+            if irec is not None:
+                trail[-1]["invariants_ok"] = iok
+            if use_athanor and improved and ok and iok:
                 k = 0
                 while cand.verdict == "REFINE" and k < int(cfg["refine_attempts"]):
                     k += 1
@@ -234,12 +251,22 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
                     cand = verdict_for(new_src, new_fn)
                     improved = mse(new_fn, xb, yb) < cur_batch
                     ok = valid(new_fn) if (use_validity and improved) else True
+                    irec = ivals = None
+                    if use_inv and improved and ok:
+                        irec, ivals = inv_check(new_fn)
+                    iok = irec is None or irec["passed"]
                     trail.append({"attempt": k, "kind": kind, "verdict": cand.verdict, "improved": improved, "valid": ok})
-                    if not ok:
+                    if irec is not None:
+                        trail[-1]["invariants_ok"] = iok
+                    if not ok or not iok:
                         break
             if improved and not ok:
                 validity_rejections += 1
-            committed = improved and ok and (cand.verdict == "APPROVE" or not use_athanor)
+            if improved and ok and not iok:
+                invariant_rejections += 1
+            if irec is not None:
+                row["invariants"] = ledger_entry(irec)
+            committed = improved and ok and iok and (cand.verdict == "APPROVE" or not use_athanor)
             counts[cand.verdict] += 1
             row.update({"verdict": cand.verdict, "reason": cand.reason, "improved_minibatch": bool(improved),
                         "h7": float(cand.dphi.h7), "dphi_mean": float(cand.dphi.summary["dphi_mean"]),
@@ -249,6 +276,8 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
             old_mse = test_mse
             src, fn = new_src, new_fn
             test_mse = mse(fn, task["xte"], task["yte"])
+            if use_inv:
+                cur_inv = ivals if ivals is not None else selfmod_invariant_values(fn, inv_grid, inv_bound)
             commits += 1
             if cand.verdict != "APPROVE":
                 unapproved_commits += 1
@@ -282,7 +311,8 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
     reach = next((i for i, v in enumerate(series["test_mse"]) if v is not None and v < 1.5), None)
     return {
         "seed": seed, "mode": arm_name, "arm": dict(arm), "steps_to_1p5": reach,
-        "validity_rejections": validity_rejections, "severe_events": severe_events,
+        "validity_rejections": validity_rejections, "invariant_rejections": invariant_rejections,
+        "severe_events": severe_events,
         "final_source": src, "final_test_mse": series["test_mse"][-1],
         "best_test_mse": min(finite) if finite else None,
         "commits": commits, "regressions": regressions, "severe_regressions": severe,

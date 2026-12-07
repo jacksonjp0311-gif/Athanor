@@ -31,6 +31,10 @@ _UNGOV = {"validity": False, "athanor": False, "gamma": None}
 _VAL = {"validity": True, "athanor": False, "gamma": None}
 _VA = {"validity": True, "athanor": True, "gamma": None}
 _ADA = {"validity": True, "athanor": True, "gamma": 6.0}
+# 3.1.0 invariant gate (docs/INVARIANT_GATE.md): the incumbent plus exact invariants, and (exploratory)
+# validity + invariants with no drift gate, to see what the discrete channel does on its own.
+_ADA_INV = {**_ADA, "invariants": True}
+_VAL_INV = {**_VAL, "invariants": True}
 
 # name -> (registry ref or None, {"arm", "cfg"})
 SELFMOD_ARMS: Dict[str, Any] = {
@@ -38,6 +42,8 @@ SELFMOD_ARMS: Dict[str, Any] = {
     "validity": (None, {"arm": _VAL, "cfg": {}}),
     "validity+athanor": ("selfmod/validity-athanor@1.0.0", {"arm": _VA, "cfg": {}}),
     "athanor adaptive (incumbent)": ("selfmod/adaptive@1.1.0", {"arm": _ADA, "cfg": _ADAPT_SM}),
+    "incumbent + invariants (3.1 candidate)": ("selfmod/adaptive@2.0.0", {"arm": _ADA_INV, "cfg": _ADAPT_SM}),
+    "validity + invariants (no drift gate)": (None, {"arm": _VAL_INV, "cfg": {}}),
 }
 TSP_ARMS: Dict[str, Any] = {
     "ungoverned": ("tsp/ungoverned@1.0.0", {"arm": _UNGOV, "cfg": {}}),
@@ -47,6 +53,10 @@ TSP_ARMS: Dict[str, Any] = {
     "athanor adaptive 2.6 (adaptive@1.1.0)": ("tsp/adaptive@1.1.0", {"arm": _ADA, "cfg": _ADAPT_TSP}),
     "athanor adaptive + scaled checks (incumbent, adaptive@1.2.0)":
         ("tsp/adaptive@1.2.0", {"arm": _ADA, "cfg": {**_ADAPT_TSP, "probe_scaling": "checks"}}),
+    "incumbent + invariants (3.1 candidate)":
+        ("tsp/adaptive@2.0.0", {"arm": _ADA_INV, "cfg": {**_ADAPT_TSP, "probe_scaling": "checks"}}),
+    "validity + scaled checks + invariants (no drift gate)":
+        (None, {"arm": _VAL_INV, "cfg": {"probe_scaling": "checks"}}),
 }
 
 
