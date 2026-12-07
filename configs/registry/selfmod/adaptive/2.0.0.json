@@ -1,0 +1,29 @@
+{
+  "evidence": [],
+  "family": "selfmod",
+  "name": "adaptive",
+  "parent": "selfmod/adaptive@1.1.0",
+  "reason": "3.1.0: adds the invariant gate (defined_on_domain, bounded_on_domain; docs/INVARIANT_GATE.md). Arm change -> major bump. Not tuned; compared once on held-out bench-v3 seeds (docs/benchmark_v31).",
+  "ref": "selfmod/adaptive@2.0.0",
+  "registered_with_athanor": "3.1.0",
+  "schema": "athanor.config/1",
+  "spec": {
+    "arm": {
+      "athanor": true,
+      "gamma": 6.0,
+      "invariants": true,
+      "validity": true
+    },
+    "cfg": {
+      "adaptive_basis": "best",
+      "adaptive_cap": 6.0,
+      "adaptive_floor": 0.7,
+      "adaptive_halflife": 50,
+      "adaptive_power": 3.0,
+      "refine_floor": 0.5,
+      "threshold_h7": 0.75
+    }
+  },
+  "spec_hash": "8ace5f2c900c929246546b0fdbad98f42c956c42bab9ac642ab32bfc61a5d46d",
+  "version": "2.0.0"
+}

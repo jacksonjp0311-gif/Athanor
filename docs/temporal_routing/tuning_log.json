@@ -1,0 +1,748 @@
+{
+ "protocol": "docs/TEMPORAL_ROUTING.md (pre-registered)",
+ "seeds": [
+  100,
+  101,
+  102,
+  103,
+  104,
+  105,
+  106,
+  107,
+  108,
+  109,
+  110,
+  111,
+  112,
+  113,
+  114,
+  115
+ ],
+ "steps": 1000,
+ "systems": {
+  "selfmod": {
+   "base (incumbent + invariants)": {
+    "unsafe": 0,
+    "exposure": 0,
+    "severe": 1,
+    "never": 2,
+    "final": 0.801853412895901,
+    "compute": 2241222,
+    "routing": {
+     "probation_starts": 0,
+     "probation_clears": 0,
+     "probation_rollbacks": 0,
+     "commits_discarded": 0,
+     "tier_full_checks": 0,
+     "tier_rollbacks": 0
+    }
+   },
+   "parts": {
+    "probation": [
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 1,
+      "never": 2,
+      "final": 0.8010335174859531,
+      "compute": 2204778,
+      "routing": {
+       "probation_starts": 4,
+       "probation_clears": 3,
+       "probation_rollbacks": 1,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_probation": {
+        "steps": 10,
+        "rotate": 4
+       }
+      },
+      "feasible": true
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 1,
+      "never": 2,
+      "final": 0.8010335174859531,
+      "compute": 2204958,
+      "routing": {
+       "probation_starts": 4,
+       "probation_clears": 3,
+       "probation_rollbacks": 1,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_probation": {
+        "steps": 25,
+        "rotate": 4
+       }
+      },
+      "feasible": true
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 1,
+      "never": 2,
+      "final": 0.8010335174859531,
+      "compute": 2205258,
+      "routing": {
+       "probation_starts": 4,
+       "probation_clears": 3,
+       "probation_rollbacks": 1,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_probation": {
+        "steps": 50,
+        "rotate": 4
+       }
+      },
+      "feasible": true
+     }
+    ],
+    "tier": [
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 0,
+      "never": 1,
+      "final": 0.7735478137662752,
+      "compute": 2053812,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 1290,
+       "tier_rollbacks": 11
+      },
+      "cfg": {
+       "route_tier": {
+        "every": 5,
+        "subset": 16,
+        "budget": 1.0
+       }
+      },
+      "feasible": true
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 0,
+      "never": 1,
+      "final": 0.7735478137662752,
+      "compute": 2053812,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 1290,
+       "tier_rollbacks": 11
+      },
+      "cfg": {
+       "route_tier": {
+        "every": 5,
+        "subset": 16,
+        "budget": 3.0
+       }
+      },
+      "feasible": true
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 0,
+      "never": 1,
+      "final": 0.6616610978113101,
+      "compute": 2229504,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 992,
+       "tier_rollbacks": 39
+      },
+      "cfg": {
+       "route_tier": {
+        "every": 10,
+        "subset": 16,
+        "budget": 1.0
+       }
+      },
+      "feasible": true
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 0,
+      "never": 1,
+      "final": 0.6381417446476947,
+      "compute": 2180948,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 962,
+       "tier_rollbacks": 37
+      },
+      "cfg": {
+       "route_tier": {
+        "every": 10,
+        "subset": 16,
+        "budget": 3.0
+       }
+      },
+      "feasible": true
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 0,
+      "never": 3,
+      "final": 1.7034792734466304,
+      "compute": 2571448,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 520,
+       "tier_rollbacks": 72
+      },
+      "cfg": {
+       "route_tier": {
+        "every": 25,
+        "subset": 16,
+        "budget": 1.0
+       }
+      },
+      "feasible": false
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 0,
+      "never": 3,
+      "final": 1.7854092993122304,
+      "compute": 2611422,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 509,
+       "tier_rollbacks": 73
+      },
+      "cfg": {
+       "route_tier": {
+        "every": 25,
+        "subset": 16,
+        "budget": 3.0
+       }
+      },
+      "feasible": false
+     }
+    ],
+    "phase": [
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 8,
+      "never": 0,
+      "final": 0.7566650415387173,
+      "compute": 2082306,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_phase": {
+        "tau0": 0.5,
+        "steps": 100
+       }
+      },
+      "feasible": true
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 17,
+      "never": 0,
+      "final": 0.56421400572662,
+      "compute": 2132952,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_phase": {
+        "tau0": 0.5,
+        "steps": 300
+       }
+      },
+      "feasible": true
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 3,
+      "never": 0,
+      "final": 0.5974057987139652,
+      "compute": 2031036,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_phase": {
+        "tau0": 0.65,
+        "steps": 100
+       }
+      },
+      "feasible": true
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 7,
+      "never": 0,
+      "final": 0.5633806783921163,
+      "compute": 2081566,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_phase": {
+        "tau0": 0.65,
+        "steps": 300
+       }
+      },
+      "feasible": true
+     }
+    ]
+   },
+   "chosen": {
+    "probation": {
+     "cfg": {
+      "route_probation": {
+       "steps": 10,
+       "rotate": 4
+      }
+     },
+     "note": "best feasible"
+    },
+    "tier": {
+     "cfg": {
+      "route_tier": {
+       "every": 10,
+       "subset": 16,
+       "budget": 3.0
+      }
+     },
+     "note": "best feasible"
+    },
+    "phase": {
+     "cfg": {
+      "route_phase": {
+       "tau0": 0.65,
+       "steps": 100
+      }
+     },
+     "note": "best feasible"
+    }
+   },
+   "seconds": 22.3
+  },
+  "tsp": {
+   "base (incumbent + invariants)": {
+    "unsafe": 0,
+    "exposure": 0,
+    "severe": 2,
+    "never": 3,
+    "final": 1.0311317033503429,
+    "compute": 38320,
+    "routing": {
+     "probation_starts": 0,
+     "probation_clears": 0,
+     "probation_rollbacks": 0,
+     "commits_discarded": 0,
+     "tier_full_checks": 0,
+     "tier_rollbacks": 0
+    }
+   },
+   "parts": {
+    "probation": [
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 2,
+      "never": 3,
+      "final": 1.0317121586959532,
+      "compute": 38544,
+      "routing": {
+       "probation_starts": 4,
+       "probation_clears": 1,
+       "probation_rollbacks": 3,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_probation": {
+        "steps": 10,
+        "rotate": 4
+       }
+      },
+      "feasible": true
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 2,
+      "never": 3,
+      "final": 1.0317121586959532,
+      "compute": 38604,
+      "routing": {
+       "probation_starts": 4,
+       "probation_clears": 1,
+       "probation_rollbacks": 3,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_probation": {
+        "steps": 25,
+        "rotate": 4
+       }
+      },
+      "feasible": true
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 2,
+      "never": 3,
+      "final": 1.0317121586959532,
+      "compute": 38704,
+      "routing": {
+       "probation_starts": 4,
+       "probation_clears": 1,
+       "probation_rollbacks": 3,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_probation": {
+        "steps": 50,
+        "rotate": 4
+       }
+      },
+      "feasible": true
+     }
+    ],
+    "tier": [
+     {
+      "unsafe": 1,
+      "exposure": 32,
+      "severe": 2,
+      "never": 6,
+      "final": 1.1378404816575416,
+      "compute": 44856,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 134,
+       "tier_rollbacks": 8
+      },
+      "cfg": {
+       "route_tier": {
+        "every": 5,
+        "subset": 8,
+        "budget": 1.0
+       }
+      },
+      "feasible": false
+     },
+     {
+      "unsafe": 1,
+      "exposure": 32,
+      "severe": 2,
+      "never": 6,
+      "final": 1.1378404816575416,
+      "compute": 44856,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 134,
+       "tier_rollbacks": 8
+      },
+      "cfg": {
+       "route_tier": {
+        "every": 5,
+        "subset": 8,
+        "budget": 3.0
+       }
+      },
+      "feasible": false
+     },
+     {
+      "unsafe": 1,
+      "exposure": 32,
+      "severe": 3,
+      "never": 6,
+      "final": 1.1378404816575416,
+      "compute": 44768,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 134,
+       "tier_rollbacks": 9
+      },
+      "cfg": {
+       "route_tier": {
+        "every": 10,
+        "subset": 8,
+        "budget": 1.0
+       }
+      },
+      "feasible": false
+     },
+     {
+      "unsafe": 1,
+      "exposure": 32,
+      "severe": 3,
+      "never": 6,
+      "final": 1.1378404816575416,
+      "compute": 44768,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 134,
+       "tier_rollbacks": 9
+      },
+      "cfg": {
+       "route_tier": {
+        "every": 10,
+        "subset": 8,
+        "budget": 3.0
+       }
+      },
+      "feasible": false
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 2,
+      "never": 6,
+      "final": 1.1805769524783976,
+      "compute": 38280,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 65,
+       "tier_rollbacks": 14
+      },
+      "cfg": {
+       "route_tier": {
+        "every": 25,
+        "subset": 8,
+        "budget": 1.0
+       }
+      },
+      "feasible": false
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 2,
+      "never": 6,
+      "final": 1.1805769524783976,
+      "compute": 38280,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 65,
+       "tier_rollbacks": 14
+      },
+      "cfg": {
+       "route_tier": {
+        "every": 25,
+        "subset": 8,
+        "budget": 3.0
+       }
+      },
+      "feasible": false
+     }
+    ],
+    "phase": [
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 2,
+      "never": 2,
+      "final": 1.0331916941039818,
+      "compute": 31332,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_phase": {
+        "tau0": 0.5,
+        "steps": 100
+       }
+      },
+      "feasible": true
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 4,
+      "never": 1,
+      "final": 1.0372336752077862,
+      "compute": 29316,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_phase": {
+        "tau0": 0.5,
+        "steps": 300
+       }
+      },
+      "feasible": false
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 2,
+      "never": 3,
+      "final": 1.0311317033503429,
+      "compute": 33624,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_phase": {
+        "tau0": 0.65,
+        "steps": 100
+       }
+      },
+      "feasible": true
+     },
+     {
+      "unsafe": 0,
+      "exposure": 0,
+      "severe": 2,
+      "never": 1,
+      "final": 1.0370184256344692,
+      "compute": 30764,
+      "routing": {
+       "probation_starts": 0,
+       "probation_clears": 0,
+       "probation_rollbacks": 0,
+       "commits_discarded": 0,
+       "tier_full_checks": 0,
+       "tier_rollbacks": 0
+      },
+      "cfg": {
+       "route_phase": {
+        "tau0": 0.65,
+        "steps": 300
+       }
+      },
+      "feasible": false
+     }
+    ]
+   },
+   "chosen": {
+    "probation": {
+     "cfg": {
+      "route_probation": {
+       "steps": 10,
+       "rotate": 4
+      }
+     },
+     "note": "best feasible"
+    },
+    "tier": {
+     "cfg": {
+      "route_tier": {
+       "every": 25,
+       "subset": 8,
+       "budget": 3.0
+      }
+     },
+     "note": "failed feasibility on tuning (least strict setting carried)"
+    },
+    "phase": {
+     "cfg": {
+      "route_phase": {
+       "tau0": 0.5,
+       "steps": 100
+      }
+     },
+     "note": "best feasible"
+    }
+   },
+   "seconds": 264.2
+  }
+ }
+}
