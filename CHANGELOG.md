@@ -1,5 +1,62 @@
 # Changelog
 
+## 3.1.0 — 2026-12-07
+
+Invariant gate (topological protection) and opt-in temporal routing, both benchmarked once on the held-out seeds 3000–3015 under pre-registered rules. With neither switched on, behaviour and replay digests are identical to 3.0.0. A test checks this against hard-coded 3.0.0 digests.
+
+### Added
+- **Invariant gate** (`athanor.core.invariants`, [docs/INVARIANT_GATE.md](docs/INVARIANT_GATE.md)).
+  - API: `athanor.govern(..., invariants=...)` and `athanor.Governor(probe, scale, invariants=...)`. Invariants are callables `invariant(program) -> hashable`, given as a callable, a list or a `{name: callable}` mapping.
+  - Gate order: validity → invariants → ΔΦ → H7. Any change in any invariant is a REJECT whatever H7 says.
+  - Error handling: an invariant that raises is recorded as `("error", ExcType)`.
+  - Records: decisions carry the per-invariant record. Ledger rows carry the broken names and the sha256 digest of each candidate value. `govern` counts outcome `INVARIANT`. Ungoverned runs still commit, but record the check.
+- **Testbed invariants** (`athanor.selfmod.invariants`), enabled with `arm["invariants"] = True`.
+  - Curve fit: `defined_on_domain`, `bounded_on_domain`.
+  - TSP: `permutation`, `start_city`, `two_opt_monotone`.
+- **Temporal routing** (`athanor.routing`, [docs/TEMPORAL_ROUTING.md](docs/TEMPORAL_ROUTING.md)), opt-in config keys on both self-modifying testbeds. All three parts are deterministic and record their events in the ledger.
+  - `route_probation`: provisional commit of an exhausted REFINE, re-checked on a rotating fresh pool, with automatic rollback.
+  - `route_tier`: drift gate on a probe subset, with a full-suite check against a checkpoint every K steps or when the drift budget is spent.
+  - `route_phase`: a fixed-schedule H7 threshold.
+- **New metrics** in the testbed summaries and in `athanor bench --all`:
+  - unsafe exposure-steps
+  - probe compute (program evaluations on gate inputs)
+  - invariant rejections
+  - routing events
+- **Registry entries**, registered but not promoted:
+  - `selfmod/adaptive@2.0.0` and `tsp/adaptive@2.0.0` (+ invariants; an arm change, so a major bump)
+  - `selfmod/adaptive-routed@1.0.0` and `tsp/adaptive-routed@1.0.0`
+- **Benchmark arms:** 6 new arms per self-modifying system in `athanor bench --all`. Results are in `docs/benchmark_v31/results.{md,json}` and `docs/assets/benchmark_v31.png`.
+- **Eval cases:**
+  - ATH-B005: the governor approves a low-drift edit that breaks a declared invariant.
+  - ATH-B006: `run_tsp` crashes on a new `out_dir`.
+- **Tests:** `test_invariant_gate.py` and `test_temporal_routing.py`. They cover:
+  - the 3.0 digests
+  - REJECT of a low-drift invariant break
+  - erroring invariants
+  - govern ledgers and replay
+  - the ungoverned baseline
+  - detection of a pole, a domain error, a dropped city, a rotated tour and a lengthening 2-opt
+  - routing determinism, ledger events, rollback, and off = 3.0
+
+  123 tests in total.
+- **README section** "Invariant gate (topological protection)" with `docs/assets/athanor-invariant-gate.jpg`.
+
+### Fixed
+- `selfmod.tsp_experiment.run_tsp(out_dir=...)` raised FileNotFoundError when `out_dir` did not exist: the ledger was opened before the folder was created. `athanor bench --all` was unaffected because it creates the folders first. Captured as ATH-B006.
+
+### Results (held-out seeds 3000–3015, 1000 steps, run once; pre-registered in the docs before any run)
+- **Invariant gate, curve fit: helps.** Unsafe commits 0 → 0, severe regressions **10 → 1**, final MSE 0.930 → 0.897, runs reaching target 13 → 13 of 16. Probe compute was 2.8×.
+- **Invariant gate, TSP: a cost.** Unsafe 0 → 0, severe 0 → 0, final ratio 1.049 → 1.069, runs reaching target 9 → 8 of 16. The TSP invariants were redundant with the size-scaled validity suite, and "any change" also rejects repairs.
+- **Temporal routing (all three parts) vs + invariants: does not help on either system** under the pre-registered rule.
+  - Curve fit: severe 1 → 5, but final MSE 0.897 → 0.661, 16/16 runs reached target, and probe compute was 18 % lower.
+  - TSP: severe 0 → 1, and the median final ratio stayed at the starting 1.177. Tier rollbacks against a fixed checkpoint undid accumulated progress, and tier had already failed feasibility on tuning.
+- **Parts alone** (descriptive):
+  - Tier on the curve fit: 0 severe, MSE 0.959. It is the safest arm in the benchmark, but slower.
+  - Phase on TSP: 0 / 0, ratio 1.047, 10/16 runs reaching target. It is cheaper, not safer.
+  - Probation never changed a safety number.
+- **Unsafe exposure-steps:** 0 for every arm with the drift gate.
+- Defaults are unchanged. The docs recommend invariants for the curve-fit family and keep the 3.0 TSP incumbent.
+
 ## 3.0.0 — 2026-10-17
 
 Operational release: usable from any program, checked by one command, benchmarked on fresh held-out seeds.

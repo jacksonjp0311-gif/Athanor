@@ -37,7 +37,7 @@ def test_bug_suite_passes_on_current_code_and_is_deterministic(tmp_path):
     a = run_suite(cases_root=CASES, out_dir=str(tmp_path / "a"), kinds=["bug"])
     b = run_suite(cases_root=CASES, out_dir=str(tmp_path / "b"), kinds=["bug"])
     assert a["ok"], a["results"]
-    assert a["counts"] == {"PASS": 4}
+    assert a["counts"] == {"PASS": 6}
     assert a["suite_digest"] == b["suite_digest"]
     from athanor.ledger import verify_ledger
     assert verify_ledger(a["ledger"]).ok
@@ -47,7 +47,16 @@ def test_reintroduced_bugs_are_caught(tmp_path):
     old_src = _git_src("ad23756", str(tmp_path / "old"))
     res = run_suite(cases_root=CASES, out_dir=str(tmp_path / "r"), kinds=["bug"], src_root=old_src)
     assert not res["ok"]
-    assert res["counts"] == {"REGRESSION": 4}
+    assert res["counts"] == {"REGRESSION": 6}
+
+
+def test_v31_bug_cases_fail_on_v300_source(tmp_path):
+    """ATH-B005/B006 (3.1.0) fail on the 3.0.0 source and pass on the current one."""
+    old_src = _git_src("5a23da1", str(tmp_path / "v300"))
+    res = run_suite(cases_root=CASES, out_dir=str(tmp_path / "r"), kinds=["bug"], src_root=old_src)
+    status = {r["case_id"]: r["status"] for r in res["results"]}
+    assert status["ATH-B005"] == "REGRESSION" and status["ATH-B006"] == "REGRESSION"
+    assert all(status[c] == "PASS" for c in ("ATH-B001", "ATH-B002", "ATH-B003", "ATH-B004"))
 
 
 def test_tampered_case_is_an_error(tmp_path):

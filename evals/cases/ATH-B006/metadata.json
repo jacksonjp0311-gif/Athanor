@@ -1,0 +1,48 @@
+{
+  "artifacts": {
+    "after": {
+      "bytes": 90169,
+      "path": "artifacts/workspace_after.tar.gz",
+      "sha256": "97518b9f7d3bb57870938f0ade9ede6cc9577e959b254974eded51494de74c03"
+    },
+    "before": {
+      "bytes": 83440,
+      "path": "artifacts/workspace_before.tar.gz",
+      "sha256": "57b502f3c47bec3c91dddd15e2a8d4e5d3d96f8ca006bfa53159b0a7d6ca6a9e"
+    },
+    "prompt": {
+      "bytes": 218,
+      "path": "prompt.md",
+      "sha256": "74335b36ded185e6f3e4cb9a715d151a020de0de781774ace40a68843c34ebff"
+    }
+  },
+  "case_id": "ATH-B006",
+  "created_at": "2026-12-07T10:01:26Z",
+  "expected": {
+    "after": "pass",
+    "before": "fail",
+    "verify_exit_code": 0
+  },
+  "schema_version": "1.0",
+  "source": {
+    "after": "/tmp/athanor-capture-329qq82a/after",
+    "before": "/tmp/athanor-capture-329qq82a/before",
+    "changed_files": [],
+    "kind": "directory_pair"
+  },
+  "tags": [
+    "athanor",
+    "bug"
+  ],
+  "title": "run_tsp raises FileNotFoundError for a new out_dir",
+  "verification": {
+    "argv": [
+      "python",
+      "ATH-B006_tsp_out_dir_missing.py"
+    ],
+    "protected_paths": [
+      "ATH-B006_tsp_out_dir_missing.py"
+    ],
+    "timeout_sec": 300
+  }
+}

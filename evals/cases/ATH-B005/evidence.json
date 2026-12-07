@@ -1,0 +1,34 @@
+{
+  "agentsearch_version": "1.0.0rc5",
+  "athanor_version": "3.1.0",
+  "citations": [
+    {
+      "note": null,
+      "path": "evals/verifiers/ATH-B005_invariant_break_approved.py",
+      "sha256": "1c386c63c42de62b24d732601ef535e58c08477fa2fdd79b39e67a90424754e3",
+      "total_lines": 28,
+      "whole_file": true
+    },
+    {
+      "end_line": 185,
+      "excerpt": "            inv = self.invariants.compare(cur_v, new_v)\n            if not inv[\"passed\"]:\n                return Decision(\"REJECT\", 0.0, BIG, BIG, \"invariant changed: \" + \", \".join(inv[\"broken\"]),\n                                valid=valid, tolerance=float(tolerance), invariants=inv)\n        cur = current_probe if current_probe is not None else _probe_vector(self.probe, current)",
+      "lines_sha256": "6de01b022a11543a2c4c277afdd1d2b5d4dead50770593226bf301a01521078b",
+      "note": null,
+      "path": "src/athanor/governor.py",
+      "pattern": "invariant changed: ",
+      "sha256": "02d2be2b97cc98723fc0b37d1c7f3df830a8bc4d08673c60dd4aeea154f092ff",
+      "start_line": 181
+    },
+    {
+      "end_line": 32,
+      "excerpt": "- **Benchmark arms:** 6 new arms per self-modifying system in `athanor bench --all`. Results are in `docs/benchmark_v31/results.{md,json}` and `docs/assets/benchmark_v31.png`.\n- **Eval cases:**\n  - ATH-B005: the governor approves a low-drift edit that breaks a declared invariant.\n  - ATH-B006: `run_tsp` crashes on a new `out_dir`.\n- **Tests:** `test_invariant_gate.py` and `test_temporal_routing.py`. They cover:",
+      "lines_sha256": "da424d3c1bb3e40453ae60936584f1ee33245f0ff7c0c2b765b24eafb6d86fb2",
+      "note": null,
+      "path": "CHANGELOG.md",
+      "pattern": "the governor approves a low-drift edit that breaks a declared invariant",
+      "sha256": "b512d2089966bd3f4f205dcb891f0178fac7336c5fa811125f8774e7b036f438",
+      "start_line": 28
+    }
+  ],
+  "schema": "athanor.evidence/1"
+}

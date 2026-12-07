@@ -78,6 +78,8 @@ Ledger rows contain only deterministic fields (no timings), so the **suite diges
 | ATH-B002 | bug | `inherits:` used `dict.update` and dropped nested keys | exit 1 → 0 |
 | ATH-B003 | bug | REFINE retry *k* of candidate *i* reused candidate *i+k*'s telemetry seed | 5 of 35 evaluations reused a seed → 0 of 36 |
 | ATH-B004 | bug | Two runs in the same second shared one folder and ledger | shared `run_…` (6 rows from 2 runs) → `run_…_01` |
+| ATH-B005 | bug (3.1) | `Governor` approved a low-drift edit that broke a declared invariant (no invariant gate in 3.0.0, `5a23da1` → `e5926e9`) | `invariants=` unsupported, sign-flipping edit APPROVE (H7 1.000) → REJECT "invariant changed: sign_at_0" |
+| ATH-B006 | bug (3.1) | `run_tsp(out_dir=…)` opened the ledger before creating a new folder | FileNotFoundError → folder and ledger created |
 | ATH-T001 | tuning | Overfit: `selfmod/adaptive@1.0.0` (selected) vs `@1.1.0` (τ 0.75), held-out seeds 0–15 | severe **34** → **2** (limit ≤ 10) |
 | ATH-T002 | tuning | Feedback trap: `adaptive-basis-current@1.0.0` vs `adaptive@1.0.0`, tuning seeds 100–115 | severe **30** → **8** (limit ≤ 10) |
 | ATH-T003 | tuning | Threshold cliff: `validity-athanor@1.1.0` (τ 0.80) vs `@1.0.0`, seeds 100–115 | median steps to MSE < 1.5: never → 489 (limit ≤ 1000) |

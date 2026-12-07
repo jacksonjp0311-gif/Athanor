@@ -74,6 +74,25 @@ Nothing in the invariant gate is tuned. The invariants and their constants (grid
 
 If safety is equal and quality is equal or better, the result is "no measurable effect". Anything else is reported as a cost. The defaults stay 3.0 behaviour in every case; this rule only decides what the docs recommend.
 
-## Results
+## Results (held-out seeds 3000–3015, 1000 steps, run once)
 
-Filled in after the single held-out run. See `docs/benchmark_v31/`.
+Full tables: [`benchmark_v31/results.md`](benchmark_v31/results.md), raw numbers in `results.json`. The 3.0 arms in the same run reproduce [`benchmark_v3`](benchmark_v3/results.md) exactly.
+
+| system | arm | unsafe commits | unsafe exposure-steps | severe | final quality | runs reaching target | probe compute | invariant rejections |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| curve fit | 3.0 incumbent (`selfmod/adaptive@1.1.0`) | 0 | 0 | 10 | MSE 0.930 | 13/16 | 873,456 | – |
+| curve fit | **+ invariants** (`selfmod/adaptive@2.0.0`) | 0 | 0 | **1** | MSE **0.897** | 13/16 | 2,430,366 | 25 |
+| curve fit | validity + invariants (no drift gate) | 0 | 0 | 56 | MSE 0.477 | 16/16 | 2,128,764 | 25 |
+| TSP | 3.0 incumbent (`tsp/adaptive@1.2.0`) | 0 | 0 | 0 | ratio **1.049** | **9/16** | 10,272 | – |
+| TSP | + invariants (`tsp/adaptive@2.0.0`) | 0 | 0 | 0 | ratio 1.069 | 8/16 | 38,072 | 42 |
+| TSP | validity + scaled checks + invariants (no drift gate) | 0 | 0 | 3 | ratio 1.045 | 16/16 | 22,836 | 24 |
+
+**The pre-registered decision:**
+
+* **Curve fit: helps.** Unsafe commits + severe regressions went from 10 to 1. Runs reaching target were equal (13/16), and final MSE was 0.897 against 0.930, which is within the 5 % tolerance and in fact better. This is the channel the plumbing diagnostic predicted (`bounded_on_domain`).
+* **TSP: a cost.** Safety was already 0 / 0 and stayed 0 / 0. Runs reaching ratio ≤ 1.05 fell from 9 to 8, and the final ratio went from 1.049 to 1.069, which is past the 0.005 tolerance. This matches the prediction that the TSP invariants are redundant with the size-scaled validity suite. They can only cost commits here, and they did: 42 rejections and 186 commits, against 199.
+* **Probe compute** rose 2.8× on the curve fit (600 grid evaluations per check) and 3.7× on TSP. The 3.1 defaults stay 3.0 behaviour. The docs recommend invariants for the curve-fit family. For TSP, the 3.0 incumbent stays recommended.
+
+**Why the TSP gate costs quality (Observed).** "Any change" is symmetric. The gate also rejects edits that *repair* an invariant: for example, a `two_opt_monotone` value that was False on one probe instance and becomes True. Because every value is stored per instance, any change in the pattern across instances is rejected. Exact equality is the specification, so this is working as intended, but it means TSP invariants should be chosen with a direction in mind. That is Open for a later version (one-sided "must stay true" invariants).
+
+**What this does not show (Open).** The comparison has 16 seeds per arm and no confidence intervals. The curve-fit gain of 10 → 1 severe regressions comes from one held-out run. On the tuning seeds, `incumbent + invariants` had 1 severe regression (`docs/temporal_routing/tuning_log.json`), but the 3.0 incumbent was not re-run on those seeds for this release, so there is no paired tuning-seed comparison.
