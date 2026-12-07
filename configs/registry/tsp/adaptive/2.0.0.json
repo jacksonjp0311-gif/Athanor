@@ -1,0 +1,30 @@
+{
+  "evidence": [],
+  "family": "tsp",
+  "name": "adaptive",
+  "parent": "tsp/adaptive@1.2.0",
+  "reason": "3.1.0: adds the invariant gate (permutation, start_city, two_opt_monotone; docs/INVARIANT_GATE.md). Arm change -> major bump. Not tuned; compared once on held-out bench-v3 seeds (docs/benchmark_v31).",
+  "ref": "tsp/adaptive@2.0.0",
+  "registered_with_athanor": "3.1.0",
+  "schema": "athanor.config/1",
+  "spec": {
+    "arm": {
+      "athanor": true,
+      "gamma": 6.0,
+      "invariants": true,
+      "validity": true
+    },
+    "cfg": {
+      "adaptive_basis": "best",
+      "adaptive_cap": 6.0,
+      "adaptive_floor": 0.7,
+      "adaptive_halflife": null,
+      "adaptive_power": 3.0,
+      "probe_scaling": "checks",
+      "refine_floor": 0.5,
+      "threshold_h7": 0.78
+    }
+  },
+  "spec_hash": "9f0e3ade17d0b7c7a34a73881c8851dc845653c3d9f7a0838c270e99d3b79f84",
+  "version": "2.0.0"
+}

@@ -40,6 +40,18 @@ def _inf(v):
     return math.inf if v is None else float(v)
 
 
+def _routing_summary(rs: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    """3.1.0: routing events and probe compute (program evaluations on gate inputs), summed over runs."""
+    out: Dict[str, Any] = {}
+    if all("probe_evals" in r for r in rs):
+        keys = rs[0]["probe_evals"].keys()
+        out["probe_evals"] = {k: int(sum(r["probe_evals"][k] for r in rs)) for k in keys}
+        out["probe_evals_total"] = int(sum(out["probe_evals"].values()))
+    if all("routing" in r for r in rs):
+        out["routing"] = {k: int(sum(r["routing"][k] for r in rs)) for k in rs[0]["routing"]}
+    return out
+
+
 def summarize(rs: Sequence[Dict[str, Any]], steps: int) -> Dict[str, Any]:
     """The headline metrics used everywhere (README, algorithm card, tuning log)."""
     def med_at(t):
@@ -60,6 +72,9 @@ def summarize(rs: Sequence[Dict[str, Any]], steps: int) -> Dict[str, Any]:
         "commits": int(sum(r["commits"] for r in rs)),
         "regressions": int(sum(r["regressions"] for r in rs)),
         "validity_rejections": int(sum(r["validity_rejections"] for r in rs)),
+        "invariant_rejections": int(sum(r.get("invariant_rejections", 0) for r in rs)),
+        "exposure_steps": int(sum(r.get("steps_broken", 0) for r in rs)),
+        **_routing_summary(rs),
     }
 
 

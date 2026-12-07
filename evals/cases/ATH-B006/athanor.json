@@ -1,0 +1,36 @@
+{
+  "athanor_version": "3.1.0",
+  "bug2eval_version": "0.1.3",
+  "case_id": "ATH-B006",
+  "case_sha": "3daf4a0d81bebe5cf3cf637bac5189937900b2253d1500b6f13fbeb157ba18db",
+  "family": null,
+  "inject": "source",
+  "kind": "bug",
+  "provenance": {
+    "after_commit": "e5926e98cfd40cdcec1614c8f0cffa476ce699d0",
+    "after_ref": "e5926e9",
+    "before_commit": "5a23da1b4dc1493611ea346f9296f606d157f109",
+    "before_ref": "5a23da1",
+    "changed_files": [
+      "src/athanor/bench_all.py",
+      "src/athanor/core/invariants.py",
+      "src/athanor/governor.py",
+      "src/athanor/selfmod/arms.py",
+      "src/athanor/selfmod/experiment.py",
+      "src/athanor/selfmod/invariants.py",
+      "src/athanor/selfmod/tsp_experiment.py"
+    ],
+    "fix_subject": "3.1.0-dev: invariant gate (exact-equality pre-gate) in Governor/govern and both self-mod testbeds; TSP out_dir fix",
+    "snapshot_paths": [
+      "src"
+    ],
+    "verifier": "ATH-B006_tsp_out_dir_missing.py"
+  },
+  "recorded": {
+    "after_exit": 0,
+    "after_output": "PASS: out_dir created and ledger written",
+    "before_exit": 1,
+    "before_output": "FAIL: run_tsp raised FileNotFoundError for a new out_dir: [Errno 2] No such file or directory: '/tmp/tmp5q3peys5/new/folder/ledger.jsonl'"
+  },
+  "schema": "athanor.eval/1"
+}

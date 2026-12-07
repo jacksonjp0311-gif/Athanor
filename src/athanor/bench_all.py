@@ -31,6 +31,20 @@ _UNGOV = {"validity": False, "athanor": False, "gamma": None}
 _VAL = {"validity": True, "athanor": False, "gamma": None}
 _VA = {"validity": True, "athanor": True, "gamma": None}
 _ADA = {"validity": True, "athanor": True, "gamma": 6.0}
+# 3.1.0 invariant gate (docs/INVARIANT_GATE.md): the incumbent plus exact invariants, and (exploratory)
+# validity + invariants with no drift gate, to see what the discrete channel does on its own.
+_ADA_INV = {**_ADA, "invariants": True}
+_VAL_INV = {**_VAL, "invariants": True}
+
+# 3.1.0 temporal routing (docs/TEMPORAL_ROUTING.md): each part chosen alone on tuning seeds 100-115 by the
+# pre-registered rule (docs/temporal_routing/tuning_log.json); the combined arm is the registry entry.
+_SM_PROB = {"route_probation": {"steps": 10, "rotate": 4}}
+_SM_TIER = {"route_tier": {"every": 10, "subset": 16, "budget": 3.0}}
+_SM_PHASE = {"route_phase": {"tau0": 0.65, "steps": 100}}
+_TSP_PROB = {"route_probation": {"steps": 10, "rotate": 4}}
+_TSP_TIER = {"route_tier": {"every": 25, "subset": 8, "budget": 3.0}}   # failed feasibility on tuning (least strict)
+_TSP_PHASE = {"route_phase": {"tau0": 0.5, "steps": 100}}
+_TSP_INC = {**_ADAPT_TSP, "probe_scaling": "checks"}
 
 # name -> (registry ref or None, {"arm", "cfg"})
 SELFMOD_ARMS: Dict[str, Any] = {
@@ -38,6 +52,13 @@ SELFMOD_ARMS: Dict[str, Any] = {
     "validity": (None, {"arm": _VAL, "cfg": {}}),
     "validity+athanor": ("selfmod/validity-athanor@1.0.0", {"arm": _VA, "cfg": {}}),
     "athanor adaptive (incumbent)": ("selfmod/adaptive@1.1.0", {"arm": _ADA, "cfg": _ADAPT_SM}),
+    "incumbent + invariants (3.1 candidate)": ("selfmod/adaptive@2.0.0", {"arm": _ADA_INV, "cfg": _ADAPT_SM}),
+    "validity + invariants (no drift gate)": (None, {"arm": _VAL_INV, "cfg": {}}),
+    "+ invariants + routing (3.1 candidate)":
+        ("selfmod/adaptive-routed@1.0.0", {"arm": _ADA_INV, "cfg": {**_ADAPT_SM, **_SM_PROB, **_SM_TIER, **_SM_PHASE}}),
+    "+ invariants + probation only": (None, {"arm": _ADA_INV, "cfg": {**_ADAPT_SM, **_SM_PROB}}),
+    "+ invariants + tier only": (None, {"arm": _ADA_INV, "cfg": {**_ADAPT_SM, **_SM_TIER}}),
+    "+ invariants + phase only": (None, {"arm": _ADA_INV, "cfg": {**_ADAPT_SM, **_SM_PHASE}}),
 }
 TSP_ARMS: Dict[str, Any] = {
     "ungoverned": ("tsp/ungoverned@1.0.0", {"arm": _UNGOV, "cfg": {}}),
@@ -47,6 +68,15 @@ TSP_ARMS: Dict[str, Any] = {
     "athanor adaptive 2.6 (adaptive@1.1.0)": ("tsp/adaptive@1.1.0", {"arm": _ADA, "cfg": _ADAPT_TSP}),
     "athanor adaptive + scaled checks (incumbent, adaptive@1.2.0)":
         ("tsp/adaptive@1.2.0", {"arm": _ADA, "cfg": {**_ADAPT_TSP, "probe_scaling": "checks"}}),
+    "incumbent + invariants (3.1 candidate)":
+        ("tsp/adaptive@2.0.0", {"arm": _ADA_INV, "cfg": {**_ADAPT_TSP, "probe_scaling": "checks"}}),
+    "validity + scaled checks + invariants (no drift gate)":
+        (None, {"arm": _VAL_INV, "cfg": {"probe_scaling": "checks"}}),
+    "+ invariants + routing (3.1 candidate)":
+        ("tsp/adaptive-routed@1.0.0", {"arm": _ADA_INV, "cfg": {**_TSP_INC, **_TSP_PROB, **_TSP_TIER, **_TSP_PHASE}}),
+    "+ invariants + probation only": (None, {"arm": _ADA_INV, "cfg": {**_TSP_INC, **_TSP_PROB}}),
+    "+ invariants + tier only": (None, {"arm": _ADA_INV, "cfg": {**_TSP_INC, **_TSP_TIER}}),
+    "+ invariants + phase only": (None, {"arm": _ADA_INV, "cfg": {**_TSP_INC, **_TSP_PHASE}}),
 }
 
 
@@ -180,7 +210,33 @@ def render_markdown(res: Dict[str, Any]) -> str:
                      f"{_f(s.get('median_held_50'))} | {_f(s.get('median_held_1000'))} | {_f(s['median_best_held'])} | "
                      f"{_f(s['median_steps_to_good'], 1)} | {s['never_good']} | {s['frozen_runs']} | {s['commits']} |")
         L.append("")
+    L += _safety_compute_table(S)
     return "\n".join(L) + "\n"
+
+
+def _safety_compute_table(S: Dict[str, Any]) -> List[str]:
+    """3.1.0: unsafe exposure, probe compute and routing events per arm (self-modifying systems)."""
+    L = ["## Safety exposure and probe compute (3.1.0)", "",
+         "| system | arm | unsafe commits | unsafe exposure-steps⁵ | severe | final quality | runs reaching target | "
+         "probe compute⁶ | invariant rejections | probation start/clear/rollback | tier full checks/rollbacks |",
+         "|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|"]
+    for sysname in ("selfmod", "tsp"):
+        if sysname not in S:
+            continue
+        for n, s in S[sysname]["summary"].items():
+            q = (f"MSE {_f(s['median_mse_final'])}" if sysname == "selfmod"
+                 else f"ratio {_f(s.get('median_held_1000'))}")
+            never = s["never_reached_1p5"] if sysname == "selfmod" else s["never_good"]
+            r = s.get("routing") or {}
+            L.append(f"| {sysname} | {n} | {s['broken_commits']} | {s.get('exposure_steps', 'n/a')} | "
+                     f"{s['severe_regressions']} | {q} | {s['runs'] - never}/{s['runs']} | "
+                     f"{s.get('probe_evals_total', 'n/a')} | {s.get('invariant_rejections', 'n/a')} | "
+                     f"{r.get('probation_starts', 0)}/{r.get('probation_clears', 0)}/{r.get('probation_rollbacks', 0)} | "
+                     f"{r.get('tier_full_checks', 0)}/{r.get('tier_rollbacks', 0)} |")
+    L += ["", "⁵ steps spent with a committed program that is broken on held-out inputs, summed over seeds.",
+          "⁶ program evaluations on gate inputs (drift probes, invariant inputs, probation pool, full-suite "
+          "checks), summed over seeds; validity and training evaluations are the same in every arm and excluded.", ""]
+    return L
 
 
 COLORS = {"ungoverned": "#7aa2ff", "governed": "#ffb347", "validity": "#9be37b", "validity + scaled checks": "#4fd1c5",

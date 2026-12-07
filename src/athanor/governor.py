@@ -6,7 +6,9 @@ You provide three callables about *your* program; ATHANOR provides the gate.
     propose(program, rng, s)  -> a modified program (s = 1.0, then 0.5, 0.25 on REFINE retries)
     evaluate(program)         -> float, lower is better (your objective)
 
-and optionally ``check(program) -> bool`` (a validity pre-gate: return False or raise to reject).
+and optionally ``check(program) -> bool`` (a validity pre-gate: return False or raise to reject) and,
+since 3.1.0, ``invariants``: callables ``invariant(program) -> value`` that must give the *same* value
+for the candidate as for the current program (a hard gate: any change is REJECT, whatever H7 says).
 
 One-shot gate for a single edit::
 
@@ -27,6 +29,9 @@ when its drift is at most 1/τ − 1 ≈ 0.43 × ``scale``.
 
 ``scale`` is the size of a behaviour change you would call "one unit" (e.g. the output's standard
 deviation, or 10 % of a typical score). It is the one setting you must choose for your program.
+
+Gate order: validity ``check`` → invariants (exact equality, discrete) → drift ΔΦ → C → H7 (continuous).
+With no invariants declared the result is bit-identical to 3.0.0 (verdicts, decision records, ledgers).
 """
 from __future__ import annotations
 
@@ -38,6 +43,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 import numpy as np
 
 from .agents.verifier_agent import VerifierAgent
+from .core.invariants import InvariantError, InvariantSet, ledger_entry
 from .core.types import Candidate, TelemetryBatch
 
 BIG = 1e3
@@ -60,14 +66,22 @@ class Decision:
     tolerance: float = 1.0
     probes: int = 0
     probe_failed: bool = False
+    invariants: Optional[Dict[str, Any]] = None   # 3.1.0: the invariant-gate record (None = no invariants)
 
     @property
     def approved(self) -> bool:
         return self.verdict == "APPROVE"
 
     def as_dict(self) -> Dict[str, Any]:
-        return {k: getattr(self, k) for k in ("verdict", "h7", "dphi_mean", "dphi_max", "reason", "valid",
-                                               "tolerance", "probes", "probe_failed")}
+        d = {k: getattr(self, k) for k in ("verdict", "h7", "dphi_mean", "dphi_max", "reason", "valid",
+                                            "tolerance", "probes", "probe_failed")}
+        if self.invariants is not None:   # key only present when invariants are declared (3.0 records unchanged)
+            d["invariants"] = self.invariants
+        return d
+
+    @property
+    def invariant_broken(self) -> bool:
+        return self.invariants is not None and not self.invariants["passed"]
 
 
 @dataclass
@@ -105,7 +119,7 @@ class Governor:
     """ATHANOR's gate for one program family. Stateless apart from its settings."""
 
     def __init__(self, probe: Callable[[Any], Sequence[float]], *, scale: float = 1.0, threshold: float = 0.70,
-                 refine_floor: float = 0.50, check: Optional[Callable[[Any], Any]] = None):
+                 refine_floor: float = 0.50, check: Optional[Callable[[Any], Any]] = None, invariants=None):
         if not callable(probe):
             raise GovernorError("probe must be a callable: probe(program) -> list of numbers")
         if check is not None and not callable(check):
@@ -117,6 +131,10 @@ class Governor:
             raise GovernorError(f"threshold must be in (0, 1); 0.70 is the default, got {threshold!r}")
         if not (0.0 <= float(refine_floor) <= float(threshold)):
             raise GovernorError(f"refine_floor must be in [0, threshold], got {refine_floor!r}")
+        try:
+            self.invariants = InvariantSet(invariants)
+        except InvariantError as exc:
+            raise GovernorError(str(exc)) from exc
         self.probe, self.check = probe, check
         self.scale, self.threshold, self.refine_floor = float(scale), float(threshold), float(refine_floor)
         self._verifier = VerifierAgent(threshold_h7=self.threshold, refine_floor=self.refine_floor)
@@ -143,26 +161,42 @@ class Governor:
             d = np.minimum(np.abs(new - cur) / (self.scale * float(tolerance)), BIG)
         return np.vstack([np.zeros((1, 1)), np.cumsum(d.reshape(-1, 1), axis=0)])
 
+    def invariant_values(self, program: Any) -> Dict[str, Any]:
+        """The declared invariants evaluated on ``program`` (empty dict when none are declared)."""
+        return self.invariants.values(program) if self.invariants else {}
+
     def judge(self, current: Any, candidate: Any, *, tolerance: float = 1.0, current_probe=None,
-              candidate_probe=None) -> Decision:
-        """Gate one edit ``current → candidate``. The validity check (if any) runs first."""
+              candidate_probe=None, current_invariants=None, candidate_invariants=None) -> Decision:
+        """Gate one edit ``current → candidate``.
+
+        Order: the validity check (if any), then the invariants (if any; a changed value is a hard
+        REJECT and the drift gate is not consulted), then ΔΦ → C → H7."""
         valid = self.is_valid(candidate) if self.check is not None else None
         if valid is False:
             return Decision("REJECT", 0.0, BIG, BIG, "validity check failed", valid=False, tolerance=tolerance)
+        inv = None
+        if self.invariants:
+            cur_v = current_invariants if current_invariants is not None else self.invariants.values(current)
+            new_v = candidate_invariants if candidate_invariants is not None else self.invariants.values(candidate)
+            inv = self.invariants.compare(cur_v, new_v)
+            if not inv["passed"]:
+                return Decision("REJECT", 0.0, BIG, BIG, "invariant changed: " + ", ".join(inv["broken"]),
+                                valid=valid, tolerance=float(tolerance), invariants=inv)
         cur = current_probe if current_probe is not None else _probe_vector(self.probe, current)
         new = candidate_probe if candidate_probe is not None else _probe_vector(self.probe, candidate)
         traj = self.trajectory(cur, new, tolerance)
         c = self._verifier.step(Candidate(id="edit", genome=np.zeros(1), telemetry=TelemetryBatch(traj=traj, meta={})))
         dphi = np.asarray(c.dphi.dphi, dtype=float)
         return Decision(c.verdict, float(c.dphi.h7), float(dphi.mean()), float(dphi.max()), c.reason, valid=valid,
-                        tolerance=float(tolerance), probes=int(traj.shape[0] - 1), probe_failed=new is None)
+                        tolerance=float(tolerance), probes=int(traj.shape[0] - 1), probe_failed=new is None,
+                        invariants=inv)
 
 
 def govern(initial: Any, propose: Callable[[Any, np.random.Generator, float], Any],
            evaluate: Callable[[Any], float], probe: Callable[[Any], Sequence[float]], *, steps: int = 100,
            seed: int = 0, scale: float = 1.0, threshold: float = 0.70, refine_floor: float = 0.50,
            refine_attempts: int = 2, check: Optional[Callable[[Any], Any]] = None, ledger: Optional[str] = None,
-           governed: bool = True) -> GovernResult:
+           governed: bool = True, invariants=None) -> GovernResult:
     """Run a governed self-modification loop.
 
     Each step: ``propose`` an edit; keep it only if ``evaluate`` improves, the optional ``check``
@@ -170,11 +204,18 @@ def govern(initial: Any, propose: Callable[[Any, np.random.Generator, float], An
     ``refine_attempts`` times). ``governed=False`` keeps every improving edit (the ungoverned
     baseline) while still recording the verdicts. ``ledger`` writes a hash-chained JSONL ledger
     that ``athanor verify``-style tools can check (``athanor.ledger.verify_ledger``).
+
+    ``invariants`` (3.1.0): a callable, a list of callables or a ``{name: callable}`` mapping. An edit
+    that changes any invariant's value is rejected outright (outcome ``INVARIANT``, never REFINEd and,
+    when governed, never committed). Each gated row then records ``invariants``: the broken names
+    and the candidate's value digests, so the ledger replays deterministically. Ungoverned runs
+    still record the check but commit anyway (the baseline).
     """
     for name, fn in (("propose", propose), ("evaluate", evaluate)):
         if not callable(fn):
             raise GovernorError(f"{name} must be a callable")
-    gov = Governor(probe, scale=scale, threshold=threshold, refine_floor=refine_floor, check=check)
+    gov = Governor(probe, scale=scale, threshold=threshold, refine_floor=refine_floor, check=check,
+                   invariants=invariants)
     cur_probe = _probe_vector(probe, initial)
     if cur_probe is None:
         raise GovernorError("the initial program fails probe() (crash or non-finite output); "
@@ -189,6 +230,10 @@ def govern(initial: Any, propose: Callable[[Any, np.random.Generator, float], An
         writer = LedgerWriter(ledger)
     program, score = initial, score0
     counts = {"APPROVE": 0, "REFINE": 0, "REJECT": 0, "NOT_IMPROVED": 0, "INVALID": 0, "PROPOSE_FAILED": 0}
+    cur_inv = None
+    if gov.invariants:
+        counts["INVARIANT"] = 0
+        cur_inv = gov.invariant_values(initial)
     history: List[Dict[str, Any]] = []
     commits = 0
     for step in range(int(steps)):
@@ -211,10 +256,22 @@ def govern(initial: Any, propose: Callable[[Any, np.random.Generator, float], An
                 row["outcome"] = "NOT_IMPROVED"
                 break
             new_probe = _probe_vector(probe, cand)
-            decision = gov.judge(program, cand, current_probe=cur_probe, candidate_probe=new_probe)
+            new_inv = gov.invariant_values(cand) if gov.invariants else None
+            decision = gov.judge(program, cand, current_probe=cur_probe, candidate_probe=new_probe,
+                                 current_invariants=cur_inv, candidate_invariants=new_inv)
             if decision.valid is False:
                 counts["INVALID"] += 1
                 row["outcome"] = "INVALID"
+                break
+            if decision.invariants is not None:
+                row["invariants"] = ledger_entry(decision.invariants)
+            if decision.invariant_broken:
+                counts["INVARIANT"] += 1
+                row.update({"outcome": "INVARIANT", "attempt": attempt})
+                if not governed:
+                    program, score, committed, commits = cand, new_score, True, commits + 1
+                    cur_probe = new_probe if new_probe is not None else cur_probe
+                    cur_inv = new_inv
                 break
             counts[decision.verdict] += 1
             row.update({"outcome": decision.verdict, "h7": decision.h7, "dphi_mean": decision.dphi_mean,
@@ -225,6 +282,8 @@ def govern(initial: Any, propose: Callable[[Any, np.random.Generator, float], An
             if decision.approved or not governed:
                 program, score, committed, commits = cand, new_score, True, commits + 1
                 cur_probe = new_probe if new_probe is not None else cur_probe
+                if new_inv is not None:
+                    cur_inv = new_inv
             break
         row.update({"committed": committed, "new_score": score})
         history.append(row)

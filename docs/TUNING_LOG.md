@@ -120,6 +120,28 @@ Future rounds: `tune.py --register-best selfmod/<name>@<semver> --parent <ref>` 
 
 **Where it plateaued:** on the tuning seeds, at MSE@100 = 0.750 with 8 severe regressions (vs ungoverned 0.881 / 127). On held-out seeds, the best safe setting gets near-ungoverned error at steps 100 and 1000 with near-zero breakage and severe regressions. It still reaches good solutions about 4× more slowly by time-to-1.5, and its best-ever error is about 4× worse. Held-out results were not used for any further tuning.
 
+## 3.1.0: temporal routing (tuning seeds 100–115 only)
+
+The protocol was pre-registered in [TEMPORAL_ROUTING.md](TEMPORAL_ROUTING.md#pre-registration-committed-before-any-tuning-or-held-out-run) and committed before any tuning run:
+
+* the grid
+* feasibility: never ≤ base + 1, and final quality within 5 % (MSE) or + 0.005 (ratio) of `incumbent + invariants`
+* a lexicographic objective: unsafe + exposure, then severe, never, final quality, probe compute
+* a single pass per system
+
+The raw data is in [`temporal_routing/tuning_log.json`](temporal_routing/tuning_log.json), from `experiments/temporal_routing/tune.py`.
+
+| system | part | chosen | note |
+|---|---|---|---|
+| selfmod | probation | N = 10, r = 4 | N = 10/25/50 gave identical runs (4 starts, 3 clears, 1 rollback) |
+| selfmod | tier | K = 10, m = 16, B = 3.0 | 0 severe, 1 never, MSE 0.638 (base: 1 severe, 2 never, MSE 0.802) |
+| selfmod | phase | τ0 = 0.65, T = 100 | 3 severe, 0 never, MSE 0.597 |
+| TSP | probation | N = 10, r = 4 | identical across N (4 starts, 1 clear, 3 rollbacks) |
+| TSP | tier | K = 25, m = 8, B = 3.0 | **failed feasibility**; least strict setting carried, as pre-registered. K = 5/10 let one breaking edit through (32 exposure-steps) |
+| TSP | phase | τ0 = 0.5, T = 100 | 2 severe, 2 never, ratio 1.033 |
+
+The invariant gate itself has no tuned parameters. Its constants (600 grid points, bound factor 10, ε = 1e-9) were fixed before any run. The held-out results are in [INVARIANT_GATE.md](INVARIANT_GATE.md#results-held-out-seeds-30003015-1000-steps-run-once) and [TEMPORAL_ROUTING.md](TEMPORAL_ROUTING.md#results-held-out-seeds-30003015-1000-steps-run-once).
+
 ## 3.0.0: size-scaled validity inputs (TSP, tuning seeds only)
 
 The question was whether adding inputs at the deployment size to the validity checks (and optionally to the ΔΦ probes) removes the 2.6 held-out timeouts. Three settings were run on the TSP tuning seeds 100–115 with the tuning instance set, for three arms: validity only, the carried-over conservative setting, and the 2.6 retune (raw data in `docs/tsp_selfmod/probe_scaling_tuning.json`). The selection rule was the 2.6 one (feasible broken ≤ 2 and severe ≤ 10, then median ratio @50, then @1000). A safety tie-break was added before the held-out run: on an objective tie, prefer fewer broken commits.

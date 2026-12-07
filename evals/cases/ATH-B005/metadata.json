@@ -1,0 +1,48 @@
+{
+  "artifacts": {
+    "after": {
+      "bytes": 90298,
+      "path": "artifacts/workspace_after.tar.gz",
+      "sha256": "6558c5b2c4857443f998f86bfaa67f7bc971852126e844dd1fe33e0118bd6cea"
+    },
+    "before": {
+      "bytes": 83576,
+      "path": "artifacts/workspace_before.tar.gz",
+      "sha256": "6838b9a1d14f2e8f633cce06fadf91d4f252fd766faf2350ec353bcac4c28f42"
+    },
+    "prompt": {
+      "bytes": 240,
+      "path": "prompt.md",
+      "sha256": "c1dfc092f38fb298e88d088586dbba220d8b084a3eec730185b2dba43f244432"
+    }
+  },
+  "case_id": "ATH-B005",
+  "created_at": "2026-12-07T10:01:25Z",
+  "expected": {
+    "after": "pass",
+    "before": "fail",
+    "verify_exit_code": 0
+  },
+  "schema_version": "1.0",
+  "source": {
+    "after": "/tmp/athanor-capture-uj56e7aq/after",
+    "before": "/tmp/athanor-capture-uj56e7aq/before",
+    "changed_files": [],
+    "kind": "directory_pair"
+  },
+  "tags": [
+    "athanor",
+    "bug"
+  ],
+  "title": "Governor approves a low-drift edit that breaks a declared invariant",
+  "verification": {
+    "argv": [
+      "python",
+      "ATH-B005_invariant_break_approved.py"
+    ],
+    "protected_paths": [
+      "ATH-B005_invariant_break_approved.py"
+    ],
+    "timeout_sec": 300
+  }
+}

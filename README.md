@@ -5,7 +5,7 @@
 <p align="center">
   <a href="https://github.com/jacksonjp0311-gif/Athanor/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/jacksonjp0311-gif/Athanor/actions/workflows/ci.yml/badge.svg?branch=main"/></a>
   <img alt="Python 3.10 | 3.11 | 3.12" src="https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-3776AB?logo=python&logoColor=white"/>
-  <a href="https://github.com/jacksonjp0311-gif/Athanor/releases/latest"><img alt="Version 3.0.0" src="https://img.shields.io/badge/version-3.0.0-ffb347"/></a>
+  <a href="https://github.com/jacksonjp0311-gif/Athanor/releases/latest"><img alt="Version 3.1.0" src="https://img.shields.io/badge/version-3.1.0-ffb347"/></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-3ddc97"/></a>
 </p>
 
@@ -26,7 +26,7 @@ A system that rewrites itself needs a referee that is *outside* the thing being 
 - **Every run can be audited.** Edited, deleted, inserted, or reordered ledger rows are detected, and a run can be replayed and compared bit-for-bit through its digest.
 
 ## Contents
-[Governance loop](#governance-loop) · [Quickstart](#quickstart) · [Plug in your program](#plug-in-your-own-self-modifying-program) · [Unified benchmark](#unified-benchmark-30) · [Benchmark (2.3)](#benchmark-governed-vs-ungoverned) · [Real self-modifying program](#real-world-test-a-self-modifying-program) · [Transfer test](#26-transfer-test-a-self-modifying-tsp-solver) · [Evals & versioned configs](#evals-and-versioned-configs-27) · [Search & evidence](#search-and-evidence-28) · [Algorithm card](docs/ALGORITHM_CARD.md) · [Method](docs/METHOD.md) · [CLI](#cli-reference) · [Configuration](#configuration-reference) · [Guarantees](#guarantees) · [Run artifacts](#run-artifacts) · [Architecture](#architecture) · [Testing](#testing) · [Theory](#theory--manuscripts) · [Roadmap](#roadmap) · [Changelog](CHANGELOG.md)
+[Governance loop](#governance-loop) · [Quickstart](#quickstart) · [Plug in your program](#plug-in-your-own-self-modifying-program) · [Unified benchmark](#unified-benchmark-30) · [Invariant gate](#invariant-gate-topological-protection) · [Benchmark (2.3)](#benchmark-governed-vs-ungoverned) · [Real self-modifying program](#real-world-test-a-self-modifying-program) · [Transfer test](#26-transfer-test-a-self-modifying-tsp-solver) · [Evals & versioned configs](#evals-and-versioned-configs-27) · [Search & evidence](#search-and-evidence-28) · [Algorithm card](docs/ALGORITHM_CARD.md) · [Method](docs/METHOD.md) · [CLI](#cli-reference) · [Configuration](#configuration-reference) · [Guarantees](#guarantees) · [Run artifacts](#run-artifacts) · [Architecture](#architecture) · [Testing](#testing) · [Theory](#theory--manuscripts) · [Roadmap](#roadmap) · [Changelog](CHANGELOG.md)
 
 ## Governance loop
 
@@ -60,16 +60,16 @@ Install straight from GitHub (Python 3.10+):
 
 ```bash
 pip install git+https://github.com/jacksonjp0311-gif/Athanor.git            # latest main
-pip install git+https://github.com/jacksonjp0311-gif/Athanor.git@v3.0.0     # pinned release
+pip install git+https://github.com/jacksonjp0311-gif/Athanor.git@v3.1.0     # pinned release
 ```
 
-Each [GitHub release](https://github.com/jacksonjp0311-gif/Athanor/releases) also has the built wheel and sdist attached (for example `pip install athanor-3.0.0-py3-none-any.whl`). ATHANOR is **not published on PyPI**. The name `athanor` on PyPI belongs to an unrelated project, so `pip install athanor` will **not** install this package.
+Each [GitHub release](https://github.com/jacksonjp0311-gif/Athanor/releases) also has the built wheel and sdist attached (for example `pip install athanor-3.1.0-py3-none-any.whl`). ATHANOR is **not published on PyPI**. The name `athanor` on PyPI belongs to an unrelated project, so `pip install athanor` will **not** install this package.
 
 Optional extra for the regression suite and eval-gated config promotion ([docs/EVALS.md](docs/EVALS.md)):
 
 ```bash
-pip install "athanor[evals] @ git+https://github.com/jacksonjp0311-gif/Athanor.git@v3.0.0"          # adds Bug2Eval
-pip install "athanor[evals,search] @ git+https://github.com/jacksonjp0311-gif/Athanor.git@v3.0.0"   # + AgentSearch evidence layer (Python 3.11+)
+pip install "athanor[evals] @ git+https://github.com/jacksonjp0311-gif/Athanor.git@v3.1.0"          # adds Bug2Eval
+pip install "athanor[evals,search] @ git+https://github.com/jacksonjp0311-gif/Athanor.git@v3.1.0"   # + AgentSearch evidence layer (Python 3.11+)
 ```
 
 For development:
@@ -151,6 +151,69 @@ What it shows, including what it doesn't:
 - **On the synthetic loop**, governed H7 was higher on 10 of 16 seeds, lower on 4 and tied on 2.
 
 Reproduce: `athanor bench --all` (full tables in [docs/benchmark_v3/results.md](docs/benchmark_v3/results.md), raw numbers in `results.json`).
+
+
+## Invariant gate (topological protection)
+
+<p align="center"><img src="docs/assets/athanor-invariant-gate.jpg" alt="ATHANOR invariant gate: validity, then exact invariants, then drift ΔΦ, coherence C, H7 and the verdict" width="100%"/></p>
+
+ΔΦ is a **continuous** measure: it bounds *how far* a program's behaviour moves on the probes. Some breaks are small moves. A pole can open between two probe points, a tour can be rotated, or a 2-opt step can start lengthening tours. Each of these costs almost no drift. 3.1 adds a **discrete** channel. You declare invariants, which are functions `invariant(program) -> hashable`. If any of them changes value, the edit is a **REJECT, whatever H7 says**. The image uses the analogy of a topological charge: a whole number that continuous deformation cannot change. Ours are exact-equality values of any hashable type, and they are checked *before* drift:
+
+```
+validity  →  invariants (exact, hard REJECT)  →  ΔΦ  →  C = 1/(1+ΔΦ)  →  H7  →  APPROVE / REFINE / REJECT
+```
+
+```python
+gov = athanor.Governor(probe, scale=1.0, invariants={"sign_at_0": lambda f: f(0.0) > 0})
+athanor.govern(seed, propose, evaluate, probe, scale=1.0, invariants=[...])   # ledger rows record broken names + value digests
+```
+
+With no invariants declared, 3.1 reproduces the 3.0 ledgers bit for bit (tested against hard-coded digests). The testbeds use natural invariants:
+
+* curve fit: `defined_on_domain` and `bounded_on_domain`, on 600 points of [-3, 3]
+* TSP: `permutation`, `start_city` and `two_opt_monotone`
+
+Measured once on the held-out seeds 3000–3015, with the protocol pre-registered before the run ([docs/INVARIANT_GATE.md](docs/INVARIANT_GATE.md)):
+
+| system | arm | unsafe commits | severe regressions | final quality | runs reaching target |
+|---|---|---:|---:|---:|---:|
+| curve fit | 3.0 incumbent | 0 | 10 | MSE 0.930 | 13/16 |
+| curve fit | **+ invariants** | 0 | **1** | MSE **0.897** | 13/16 |
+| TSP | 3.0 incumbent | 0 | 0 | ratio **1.049** | **9/16** |
+| TSP | + invariants | 0 | 0 | ratio 1.069 | 8/16 |
+
+- **Curve fit: it helps.** Severe regressions fell from 10 to 1 with no loss of quality. `bounded_on_domain` catches fits that explode *between* the training points, which the validity suite does not check.
+- **TSP: it costs.** The TSP invariants turned out to be redundant with the size-scaled validity checks: safety was already 0 / 0. "Any change" also blocks edits that *repair* an invariant, so the final ratio fell from 1.049 to 1.069.
+- The extra probe compute is 2.8× on the curve fit and 3.7× on TSP. The defaults are unchanged. Use invariants where they say something the validity checks don't.
+
+### Temporal routing (opt-in, 3.1)
+
+Three switches spread the check over time ([docs/TEMPORAL_ROUTING.md](docs/TEMPORAL_ROUTING.md)):
+
+* a **probation lane**: provisional commits of exhausted REFINEs, re-checked on fresh inputs and rolled back automatically
+* **tiered checking**: a cheap probe subset on every step, and the full suite every K steps or when the drift budget is spent
+* **phase-aware strictness**: a fixed τ schedule
+
+N and K were tuned on seeds 100–115 only. On held-out, compared with `+ invariants`, **routing did not help under the pre-registered rule**:
+
+| system | arm | unsafe | exposure-steps | severe | final quality | reaching target | probe compute |
+|---|---|---:|---:|---:|---:|---:|---:|
+| curve fit | + invariants | 0 | 0 | 1 | MSE 0.897 | 13/16 | 2,430,366 |
+| curve fit | + invariants + routing | 0 | 0 | 5 | MSE **0.661** | **16/16** | 1,988,450 |
+| curve fit | + invariants + tier only | 0 | 0 | **0** | MSE 0.959 | 14/16 | 2,203,020 |
+| TSP | + invariants | 0 | 0 | 0 | ratio 1.069 | 8/16 | 38,072 |
+| TSP | + invariants + routing | 0 | 0 | 1 | ratio 1.177 | 8/16 | 33,868 |
+| TSP | + invariants + phase only | 0 | 0 | 0 | ratio **1.047** | 10/16 | 35,660 |
+
+- **Curve fit:** routing traded safety for speed, with 4 more severe regressions and a much better final MSE.
+- **TSP:** tier rollbacks against a fixed checkpoint undid real progress.
+- **Parts on their own:** tier on the curve fit was the safest arm in the benchmark, and phase on TSP recovered the 3.0 quality with invariants on.
+- **Exposure:** no governed arm ever ran a broken program (0 unsafe exposure-steps).
+- **Status:** routing stays off by default.
+
+All arms and the new metrics are in `athanor bench --all` ([docs/benchmark_v31/results.md](docs/benchmark_v31/results.md)).
+
+<p align="center"><img src="docs/assets/benchmark_v31.png" alt="Unified benchmark 3.1 on held-out seeds 3000–3015" width="100%"/></p>
 
 
 ## Benchmark: governed vs ungoverned
@@ -407,7 +470,8 @@ src/athanor/
 ├── evals/         Bug2Eval integration: capture, suite runner, eval-gated promotion (athanor evals)
 ├── config_registry.py  Versioned, content-hashed config registry (athanor registry)
 ├── search.py      AgentSearch evidence layer: index, citations, stale-evidence checks (athanor search)
-├── governor.py    Public adapter API: Governor, govern() for any self-modifying program
+├── governor.py    Public adapter API: Governor, govern() for any self-modifying program (invariants= in 3.1)
+├── routing.py     Opt-in temporal routing: probation lane, tiered checking, fixed phase schedule (3.1)
 ├── seedsets.py    Seed-set policy: tuning / held-out / gate / benchmark seeds, never-reused gate blocks
 ├── bench_all.py   Unified benchmark across the three systems (athanor bench --all)
 ├── scripts/       CLI: run · verify · replay · diff · bench · selfmod · evals · registry · search · doctor · demo
@@ -420,6 +484,8 @@ docs/ALGORITHM_CARD.md, docs/TUNING_LOG.md, docs/tuning/   Algorithm card, tunin
 docs/EVALS.md, docs/METHOD.md   Eval suite + registry design; the reusable tuning/governance method
 docs/SEARCH.md     Evidence layer: citations, statuses, stale-evidence checks
 docs/benchmark_v3/ Unified 3.0 benchmark results (results.md, results.json)
+docs/benchmark_v31/ Unified 3.1 benchmark: invariant gate and temporal routing arms
+docs/INVARIANT_GATE.md, docs/TEMPORAL_ROUTING.md, docs/temporal_routing/   3.1 designs, pre-registrations, results, tuning data
 examples/          govern_quickstart.py: plug a self-modifying program into athanor.govern
 evals/cases/       Bug2Eval regression cases (bugs + tuning failures); evals/verifiers/ their verifier sources
 configs/registry/  Versioned config registry entries + hash-chained registry ledger
@@ -446,7 +512,7 @@ pip install -e ".[dev]"
 pytest -q
 ```
 
-The suite covers the coherence math, config validation and inheritance, the ledger (edit, delete, and reorder detection), determinism and REFINE-stream independence, the H20 and H44 gates, the decision record, the archive JSON round-trip, `diff`, and the CLI end to end (run → verify → replay → tamper). CI runs it on Python 3.10, 3.11, and 3.12, and also runs a run → verify → replay smoke check, `athanor registry verify` and the full eval suite (`athanor evals run`). It also checks that core ATHANOR still works without the `[evals]` extra, runs `athanor doctor`, `athanor demo`, the adapter example and a small `athanor bench --all` smoke run. The 3.0 tests cover the adapter API (verdicts, validity, determinism, the ungoverned baseline, error messages), the seed-set policy, the size-scaled TSP inputs, the TSP promotion signature and the operational commands. On 3.11 and 3.12 it builds the search index and re-verifies every case citation (`athanor evals evidence --check`); on 3.10 the search tests are skipped.
+The suite covers the coherence math, config validation and inheritance, the ledger (edit, delete, and reorder detection), determinism and REFINE-stream independence, the H20 and H44 gates, the decision record, the archive JSON round-trip, `diff`, and the CLI end to end (run → verify → replay → tamper). CI runs it on Python 3.10, 3.11, and 3.12, and also runs a run → verify → replay smoke check, `athanor registry verify` and the full eval suite (`athanor evals run`). It also checks that core ATHANOR still works without the `[evals]` extra, runs `athanor doctor`, `athanor demo`, the adapter example and a small `athanor bench --all` smoke run. The 3.0 tests cover the adapter API (verdicts, validity, determinism, the ungoverned baseline, error messages), the seed-set policy, the size-scaled TSP inputs, the TSP promotion signature and the operational commands. The 3.1 tests cover the invariant gate (3.0 digest parity, REJECT of a low-drift invariant break, erroring invariants, govern ledgers and replay, testbed invariant detection) and temporal routing (determinism, ledger events, rollback, off = 3.0); 123 tests in total. On 3.11 and 3.12 it builds the search index and re-verifies every case citation (`athanor evals evidence --check`); on 3.10 the search tests are skipped.
 
 ## Theory & Manuscripts
 
@@ -464,6 +530,8 @@ H7 coherence geometry law (`h7_coherence_geometry_law_v2_1.tex`), the Codex–DG
 - [x] Bug2Eval regression suite, versioned config registry, eval-gated Athanor-governed promotion, METHOD.md (2.7)
 - [x] AgentSearch evidence layer: cited results, stale-evidence checks before promotion and tuning, `athanor search` (2.8)
 - [x] Public adapter API (`athanor.govern`, `Governor`), `athanor doctor`, `athanor demo`, unified `athanor bench --all`, size-scaled validity inputs, never-reused gate seeds (3.0)
+- [x] Invariant gate (exact pre-gate, ledgered) and opt-in temporal routing, benchmarked on held-out seeds (3.1)
+- [ ] One-sided ("must stay true") invariants, so repairs are not blocked; routing inside `govern()`
 - [ ] Size-scaled inputs for the curve-fitting testbed, and automatic deployment-size discovery for user programs
 - [ ] Robust (worst-case over seed subsets) tuning objective, since the tuned optimum overfit its safety
 - [ ] Pluggable telemetry backends for real model or agent traces (beyond the built-in linear dynamics)

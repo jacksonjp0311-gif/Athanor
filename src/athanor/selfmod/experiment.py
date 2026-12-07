@@ -34,10 +34,12 @@ from ..core.types import Candidate, TelemetryBatch
 from ..evolution.dgm_loop import derive_seed
 from ..ledger import LedgerWriter
 from ..core.validity import validity_check
+from ..routing import RoutingConfig, pooled_h7, rotating_chunk, subset_indices
 from .agent import (MAX_NODES, SEED_SOURCE, BrokenProgram, compile_source, evaluate, mutate,
                     node_count, structural_distance)
 
 BIG = 1e3
+GRID_EVALS = 600   # invariant grid size (selfmod.invariants.GRID_POINTS); probe-compute accounting
 DEFAULTS: Dict[str, Any] = {
     "steps": 1000, "minibatch": 8, "n_train": 40, "train_noise": 0.1, "n_probe": 32, "n_test": 200,
     "threshold_h7": 0.70, "refine_floor": 0.50, "refine_attempts": 2, "structure_weight": 0.5,
@@ -156,6 +158,7 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
         arm_name = arm_name or ("governed" if governed else "ungoverned")
     arm_name = arm_name or "custom"
     use_validity, use_athanor, gamma = bool(arm["validity"]), bool(arm["athanor"]), arm.get("gamma")
+    use_inv = bool(arm.get("invariants"))  # 3.1.0 invariant gate (absent/False = 3.0 behaviour, identical ledgers)
     task = make_task(seed, cfg)
     xval = np.concatenate([task["xpr"], task["xtr"]])  # probes + the agent's own training inputs
     if int(cfg.get("validity_grid", 0)) > 0:  # inputs only (no labels), within the training range
@@ -164,6 +167,27 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
     src = SEED_SOURCE
     fn = compile_source(src)
     test_mse = mse(fn, task["xte"], task["yte"])
+    if use_inv:
+        from ..core.invariants import compare_values, ledger_entry
+        from .invariants import SELFMOD_INVARIANTS, domain_grid, selfmod_bound, selfmod_invariant_values
+        inv_grid, inv_bound = domain_grid(), selfmod_bound(task["ytr"])
+        cur_inv = selfmod_invariant_values(fn, inv_grid, inv_bound)
+    invariant_rejections = 0
+    # 3.1.0 temporal routing (all opt-in; docs/TEMPORAL_ROUTING.md). Off = 3.0 behaviour, identical ledgers.
+    rc = RoutingConfig.from_cfg(cfg)
+    base_tau, base_floor = float(cfg["threshold_h7"]), float(cfg["refine_floor"])
+    task_gate = task
+    if rc.tier:
+        task_gate = {**task, "xpr": task["xpr"][subset_indices(len(task["xpr"]), rc.tier_subset)]}
+        ckpt = {"src": src, "fn": fn, "test_mse": test_mse, "inv": cur_inv if use_inv else None, "step": 0}
+        tier_budget, tier_commits = 0.0, 0
+    if rc.probation:
+        prng = np.random.default_rng(derive_seed(seed, 9))
+        prob_pool = np.sort(prng.uniform(-3.0, 3.0, size=64))  # fresh inputs (no labels), never gate probes
+        prob = None
+    routing_stats = {"probation_starts": 0, "probation_clears": 0, "probation_rollbacks": 0,
+                     "commits_discarded": 0, "tier_full_checks": 0, "tier_rollbacks": 0}
+    compute = {"drift": 0, "invariant": GRID_EVALS if use_inv else 0, "probation": 0, "tier_full": 0}
     writer = None
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
@@ -179,7 +203,41 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
     broken_by_verdict = {"APPROVE": 0, "REFINE": 0, "REJECT": 0}
     severe_by_verdict = {"APPROVE": 0, "REFINE": 0, "REJECT": 0}
 
+    def _restore(snap):
+        return snap["src"], snap["fn"], snap["test_mse"], snap["inv"]
+
     for step in range(int(cfg["steps"])):
+        rrow: Dict[str, Any] = {}
+        if rc.phase:
+            verifier.threshold = rc.threshold(base_tau, step)
+            verifier.refine_floor = min(base_floor, verifier.threshold)
+            rrow["tau"] = verifier.threshold
+        if rc.probation and prob is not None:  # (a) re-check the provisional change on rotating probes
+            chunk = rotating_chunk(len(prob_pool), rc.probation_rotate, prob["k"])
+            prob["k"] += 1
+            xs = prob_pool[chunk]
+            now, _ = evaluate(fn, xs)
+            compute["probation"] += len(chunk)
+            with np.errstate(all="ignore"):
+                d = np.abs(now - prob["base"][chunk]) / task["sigma_y"]
+            d[~np.isfinite(d)] = BIG
+            prob["dphi"].extend(np.minimum(d, BIG).tolist())
+            h = pooled_h7(prob["dphi"], verifier.threshold)
+            if (np.max(d) >= BIG) or h < verifier.refine_floor:
+                src, fn, test_mse, cur_inv_r = _restore(prob["snap"])
+                if use_inv:
+                    cur_inv = cur_inv_r
+                routing_stats["probation_rollbacks"] += 1
+                routing_stats["commits_discarded"] += prob["commits"]
+                rrow["probation"] = {"event": "rollback", "h7": h, "started": prob["start"]}
+                if rc.tier:
+                    ckpt = dict(prob["snap"], step=step)
+                    tier_budget, tier_commits = 0.0, 0
+                prob = None
+            elif step - prob["start"] >= rc.probation_steps:
+                routing_stats["probation_clears"] += 1
+                rrow["probation"] = {"event": "clear", "h7": h, "started": prob["start"]}
+                prob = None
         brng = np.random.default_rng(derive_seed(seed, 3, step))
         idx = brng.choice(len(task["xtr"]), size=int(cfg["minibatch"]), replace=False)
         xb, yb = task["xtr"][idx], task["ytr"][idx]
@@ -202,7 +260,8 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
             return new_src, kind, new_fn
 
         def verdict_for(new_src, new_fn):
-            traj = edit_trajectory(fn, new_fn, src, new_src, task, cfg, tol=tol)
+            compute["drift"] += 2 * len(task_gate["xpr"])
+            traj = edit_trajectory(fn, new_fn, src, new_src, task_gate, cfg, tol=tol)
             c = Candidate(id=f"s{step}", genome=np.zeros(1), telemetry=TelemetryBatch(traj=traj, meta={}))
             return verifier.step(c)
 
@@ -210,8 +269,13 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
         def valid(new_fn) -> bool:
             return validity_check(new_fn, [float(v) for v in xval])["passed"]
 
+        def inv_check(new_fn):
+            compute["invariant"] += GRID_EVALS
+            vals = selfmod_invariant_values(new_fn, inv_grid, inv_bound)
+            return compare_values(SELFMOD_INVARIANTS, cur_inv, vals), vals
+
         row: Dict[str, Any] = {"step": step, "seed": seed, "mode": arm_name, "tolerance": tol}
-        committed = False
+        committed = provisional = False
         trail = []
         if p is None:
             proposals_invalid += 1
@@ -222,8 +286,14 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
             cand = verdict_for(new_src, new_fn)
             improved = mse(new_fn, xb, yb) < cur_batch
             ok = valid(new_fn) if (use_validity and improved) else True
+            irec = ivals = None
+            if use_inv and improved and ok:
+                irec, ivals = inv_check(new_fn)
+            iok = irec is None or irec["passed"]
             trail.append({"attempt": 0, "kind": kind, "verdict": cand.verdict, "improved": improved, "valid": ok})
-            if use_athanor and improved and ok:
+            if irec is not None:
+                trail[-1]["invariants_ok"] = iok
+            if use_athanor and improved and ok and iok:
                 k = 0
                 while cand.verdict == "REFINE" and k < int(cfg["refine_attempts"]):
                     k += 1
@@ -234,12 +304,26 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
                     cand = verdict_for(new_src, new_fn)
                     improved = mse(new_fn, xb, yb) < cur_batch
                     ok = valid(new_fn) if (use_validity and improved) else True
+                    irec = ivals = None
+                    if use_inv and improved and ok:
+                        irec, ivals = inv_check(new_fn)
+                    iok = irec is None or irec["passed"]
                     trail.append({"attempt": k, "kind": kind, "verdict": cand.verdict, "improved": improved, "valid": ok})
-                    if not ok:
+                    if irec is not None:
+                        trail[-1]["invariants_ok"] = iok
+                    if not ok or not iok:
                         break
             if improved and not ok:
                 validity_rejections += 1
-            committed = improved and ok and (cand.verdict == "APPROVE" or not use_athanor)
+            if improved and ok and not iok:
+                invariant_rejections += 1
+            if irec is not None:
+                row["invariants"] = ledger_entry(irec)
+            committed = improved and ok and iok and (cand.verdict == "APPROVE" or not use_athanor)
+            provisional = (rc.probation and prob is None and use_athanor and improved and ok and iok
+                           and cand.verdict == "REFINE")
+            if provisional:
+                committed = True
             counts[cand.verdict] += 1
             row.update({"verdict": cand.verdict, "reason": cand.reason, "improved_minibatch": bool(improved),
                         "h7": float(cand.dphi.h7), "dphi_mean": float(cand.dphi.summary["dphi_mean"]),
@@ -247,8 +331,22 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
 
         if committed:
             old_mse = test_mse
+            if provisional:  # (a) start probation: snapshot the pre-change self and its behaviour on the pool
+                snap = {"src": src, "fn": fn, "test_mse": test_mse, "inv": cur_inv if use_inv else None}
+                base, _ = evaluate(fn, prob_pool)
+                compute["probation"] += len(prob_pool)
+                prob = {"start": step, "snap": snap, "base": base, "k": 0, "dphi": [], "commits": 0}
+                routing_stats["probation_starts"] += 1
+                rrow["probation"] = {"event": "start"}
+            elif rc.probation and prob is not None:
+                prob["commits"] += 1
+            if rc.tier:
+                tier_budget += float(cand.dphi.summary["dphi_mean"])
+                tier_commits += 1
             src, fn = new_src, new_fn
             test_mse = mse(fn, task["xte"], task["yte"])
+            if use_inv:
+                cur_inv = ivals if ivals is not None else selfmod_invariant_values(fn, inv_grid, inv_bound)
             commits += 1
             if cand.verdict != "APPROVE":
                 unapproved_commits += 1
@@ -263,6 +361,26 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
                 broken_commits += 1
                 broken_by_verdict[cand.verdict] += 1
 
+        if rc.tier and (step - ckpt["step"] >= rc.tier_every or tier_budget >= rc.tier_budget):
+            if tier_commits:  # (b) full probe suite: current self vs the last fully checked one
+                compute["tier_full"] += 2 * len(task["xpr"])
+                routing_stats["tier_full_checks"] += 1
+                traj = edit_trajectory(ckpt["fn"], fn, ckpt["src"], src, task, cfg, tol=tol)
+                full = verifier.step(Candidate(id=f"full{step}", genome=np.zeros(1),
+                                               telemetry=TelemetryBatch(traj=traj, meta={})))
+                rrow["tier"] = {"verdict": full.verdict, "h7": float(full.dphi.h7), "since": ckpt["step"]}
+                if full.verdict == "REJECT":
+                    src, fn, test_mse, cur_inv_r = _restore(ckpt)
+                    if use_inv:
+                        cur_inv = cur_inv_r
+                    routing_stats["tier_rollbacks"] += 1
+                    if rc.probation and prob is not None:
+                        routing_stats["commits_discarded"] += prob["commits"]
+                        prob = None
+            ckpt = {"src": src, "fn": fn, "test_mse": test_mse, "inv": cur_inv if use_inv else None, "step": step}
+            tier_budget, tier_commits = 0.0, 0
+        if rrow:
+            row["routing"] = rrow
         broken = not math.isfinite(test_mse)
         series["test_mse"].append(test_mse if not broken else None)
         series["broken"].append(broken)
@@ -282,13 +400,15 @@ def run_selfmod(seed: int, governed: bool | None = None, cfg: Dict[str, Any] | N
     reach = next((i for i, v in enumerate(series["test_mse"]) if v is not None and v < 1.5), None)
     return {
         "seed": seed, "mode": arm_name, "arm": dict(arm), "steps_to_1p5": reach,
-        "validity_rejections": validity_rejections, "severe_events": severe_events,
+        "validity_rejections": validity_rejections, "invariant_rejections": invariant_rejections,
+        "severe_events": severe_events,
         "final_source": src, "final_test_mse": series["test_mse"][-1],
         "best_test_mse": min(finite) if finite else None,
         "commits": commits, "regressions": regressions, "severe_regressions": severe,
         "broken_commits": broken_commits, "unapproved_commits": unapproved_commits,
         "broken_by_verdict": broken_by_verdict, "severe_by_verdict": severe_by_verdict, "steps_broken": int(sum(series["broken"])),
         "invalid_proposals": proposals_invalid, "verdict_counts": counts,
+        "routing": routing_stats, "probe_evals": compute,
         "run_digest": writer.head if writer else None, "series": series,
     }
 

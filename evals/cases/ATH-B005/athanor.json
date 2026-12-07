@@ -1,0 +1,36 @@
+{
+  "athanor_version": "3.1.0",
+  "bug2eval_version": "0.1.3",
+  "case_id": "ATH-B005",
+  "case_sha": "9ba4fb3ffa31c39bff0e56f378981e1ee27489765adbfcf9caa94bc83371423a",
+  "family": null,
+  "inject": "source",
+  "kind": "bug",
+  "provenance": {
+    "after_commit": "e5926e98cfd40cdcec1614c8f0cffa476ce699d0",
+    "after_ref": "e5926e9",
+    "before_commit": "5a23da1b4dc1493611ea346f9296f606d157f109",
+    "before_ref": "5a23da1",
+    "changed_files": [
+      "src/athanor/bench_all.py",
+      "src/athanor/core/invariants.py",
+      "src/athanor/governor.py",
+      "src/athanor/selfmod/arms.py",
+      "src/athanor/selfmod/experiment.py",
+      "src/athanor/selfmod/invariants.py",
+      "src/athanor/selfmod/tsp_experiment.py"
+    ],
+    "fix_subject": "3.1.0-dev: invariant gate (exact-equality pre-gate) in Governor/govern and both self-mod testbeds; TSP out_dir fix",
+    "snapshot_paths": [
+      "src"
+    ],
+    "verifier": "ATH-B005_invariant_break_approved.py"
+  },
+  "recorded": {
+    "after_exit": 0,
+    "after_output": "PASS: invariant changed: sign_at_0; without invariants the same edit is APPROVE (H7=1.000)",
+    "before_exit": 1,
+    "before_output": "FAIL: Governor has no invariant gate; the sign-flipping edit gets APPROVE (H7=1.000)"
+  },
+  "schema": "athanor.eval/1"
+}

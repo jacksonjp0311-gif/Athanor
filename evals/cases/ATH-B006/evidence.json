@@ -1,0 +1,34 @@
+{
+  "agentsearch_version": "1.0.0rc5",
+  "athanor_version": "3.1.0",
+  "citations": [
+    {
+      "note": null,
+      "path": "evals/verifiers/ATH-B006_tsp_out_dir_missing.py",
+      "sha256": "eb44690a25e39338b54ba6d024b0fbd2f3dd4e1e3f4a6ad75de3138943eb7117",
+      "total_lines": 26,
+      "whole_file": true
+    },
+    {
+      "end_line": 246,
+      "excerpt": "    cur_train, _ = mean_ratio(prog, train, train_ref, strict=False)\n    best_train = cur_train if cur_train is not None else math.inf\n    if out_dir:  # 3.1.0 fix: create the folder before the ledger file (3.0 raised if it did not exist)\n        os.makedirs(out_dir, exist_ok=True)\n    writer = LedgerWriter(os.path.join(out_dir, \"ledger.jsonl\")) if out_dir else None",
+      "lines_sha256": "fa9cd46ea1f2727a1670781c6ec451ab6a1f228b5cf7d55dacda0ad37cc25898",
+      "note": null,
+      "path": "src/athanor/selfmod/tsp_experiment.py",
+      "pattern": "3.1.0 fix: create the folder before the ledger file",
+      "sha256": "9fb86e06cfd0113a19946940c2f029cf3bbb9d4ac05fb0861b85d29fb834f19d",
+      "start_line": 242
+    },
+    {
+      "end_line": 47,
+      "excerpt": "\n### Fixed\n- `selfmod.tsp_experiment.run_tsp(out_dir=...)` raised FileNotFoundError when `out_dir` did not exist: the ledger was opened before the folder was created. `athanor bench --all` was unaffected because it creates the folders first. Captured as ATH-B006.\n\n### Results (held-out seeds 3000–3015, 1000 steps, run once; pre-registered in the docs before any run)",
+      "lines_sha256": "644e3aee71316ed9593d29ffb482d9c74332a36770badb87a0e8fd12a1425cdb",
+      "note": null,
+      "path": "CHANGELOG.md",
+      "pattern": "raised FileNotFoundError when",
+      "sha256": "b512d2089966bd3f4f205dcb891f0178fac7336c5fa811125f8774e7b036f438",
+      "start_line": 43
+    }
+  ],
+  "schema": "athanor.evidence/1"
+}

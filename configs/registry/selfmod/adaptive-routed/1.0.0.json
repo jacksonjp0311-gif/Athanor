@@ -1,0 +1,49 @@
+{
+  "evidence": [
+    {
+      "path": "docs/temporal_routing/tuning_log.json",
+      "seeds": "100-115",
+      "sha256": "f801d00ef6ca906ffd8730738e1897744cc6c04f4938629f4b6ebc89ff8e5bfd",
+      "source": "docs/temporal_routing/tuning_log.json"
+    }
+  ],
+  "family": "selfmod",
+  "name": "adaptive-routed",
+  "parent": "selfmod/adaptive@2.0.0",
+  "reason": "3.1.0: incumbent + invariants + temporal routing (probation N=10; tier K=10, m=16, B=3.0; phase tau0=0.65, T=100). Each part chosen alone on tuning seeds 100-115 by the pre-registered rule (docs/TEMPORAL_ROUTING.md), combined without retuning.",
+  "ref": "selfmod/adaptive-routed@1.0.0",
+  "registered_with_athanor": "3.1.0",
+  "schema": "athanor.config/1",
+  "spec": {
+    "arm": {
+      "athanor": true,
+      "gamma": 6.0,
+      "invariants": true,
+      "validity": true
+    },
+    "cfg": {
+      "adaptive_basis": "best",
+      "adaptive_cap": 6.0,
+      "adaptive_floor": 0.7,
+      "adaptive_halflife": 50,
+      "adaptive_power": 3.0,
+      "refine_floor": 0.5,
+      "route_phase": {
+        "steps": 100,
+        "tau0": 0.65
+      },
+      "route_probation": {
+        "rotate": 4,
+        "steps": 10
+      },
+      "route_tier": {
+        "budget": 3.0,
+        "every": 10,
+        "subset": 16
+      },
+      "threshold_h7": 0.75
+    }
+  },
+  "spec_hash": "4e555ea67762cc4f03c62c24c4bc68664efca02c0e9fb5f5d48ae1afe8e4830d",
+  "version": "1.0.0"
+}

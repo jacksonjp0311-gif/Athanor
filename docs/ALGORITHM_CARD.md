@@ -1,4 +1,4 @@
-# ATHANOR Algorithm Card (v3.0.0)
+# ATHANOR Algorithm Card (v3.1.0)
 
 ## Purpose
 
@@ -58,6 +58,7 @@ tol(t) = floor + (tol₀ − floor) · 2^(−t/t½)      (if t½ set)
 propose edit e from current self s (seeded by (seed, step, attempt))
 if not improves_minibatch(e): discard
 if validity enabled and not valid(e on V): discard                  # hard pre-gate
+if invariants declared and I(e) ≠ I(s): discard                     # 3.1: exact pre-gate, ledgered
 X ← trajectory(s, e); v ← verdict(X)                                # ΔΦ → C → H7 → rules above
 k ← 0
 while v = REFINE and k < refine_attempts:                           # deterministic REFINE path
@@ -137,6 +138,50 @@ The 2.6 probes and checks had 8–16 cities, while deployment instances have up 
 
 `checks` was selected on the tuning seeds: it tied with no scaling on the objective and had fewer breaks. `checks+probes` was slower, with 7 of 16 runs never good. The cost was some extra validity calls on improving proposals. On spent seeds 0–15 `checks` gave 1 broken / 1 severe against 2 / 2, so one held-out timeout remained there.
 
+## Invariant gate (new in 3.1.0)
+
+ΔΦ is a **continuous** channel: it bounds how far behaviour moves on the probes. The invariant gate adds a **discrete** channel. The user declares `I = {name: inv(program) → hashable}`, and the gate checks
+
+```
+commit ⇒ ∀ name: inv(cand) == inv(cur)      (exact equality; an invariant that raises has value ("error", ExcType))
+order:  validity → invariants → ΔΦ → C → H7 → verdict      (an invariant change is a REJECT with H7 = 0, ΔΦ = BIG)
+ledger: {"invariants": {"broken": [...], "candidate": {name: sha256(repr(value))}}}
+```
+
+The two channels are complementary. A low-drift edit can break an invariant: a pole between probe points, or a rotated tour. A high-drift edit can keep every invariant. Neither channel subsumes the other.
+
+The invariants used by the testbeds:
+
+* curve fit: `defined_on_domain` and `bounded_on_domain`, on 600 midpoints of [-3, 3], with bound 10 · max |y_train|
+* TSP: `permutation`, `start_city` and `two_opt_monotone`, per instance, on the probes plus the size-scaled inputs
+
+With no invariants declared, nothing is evaluated or recorded, and the 3.0 digests are reproduced exactly (tested).
+
+Measured on held-out seeds 3000–3015 ([INVARIANT_GATE.md](INVARIANT_GATE.md)):
+
+* curve fit: severe regressions 10 → **1**, final MSE 0.930 → 0.897, unsafe commits 0 → 0
+* TSP: 0 / 0 → 0 / 0, with final ratio 1.049 → 1.069. The TSP invariants are redundant with validity, and "any change" also blocks repairs.
+
+## Temporal routing (new in 3.1.0, opt-in)
+
+Three independent parts, each off by default ([TEMPORAL_ROUTING.md](TEMPORAL_ROUTING.md)):
+
+```
+phase:      τ(t) = τ0 + (τ − τ0) · min(1, t/T);  refine_floor(t) = min(floor, τ(t))         (fixed schedule, not error-driven)
+probation:  final REFINE ∧ improves ∧ valid ∧ invariants held ⇒ provisional commit, snapshot s₀
+            each later step: chunk_k of r fresh inputs;  d_j = min(|f(x_j) − f₀(x_j)| / (σ·tol), BIG)  pooled
+            rollback to s₀ if any input broken or H7_pooled = mean[1/(1+d) ≥ τ] < refine_floor;  clear after N steps
+tier:       per step ΔΦ on a fixed subset of m probes;  every K steps or when Σ dphi_mean(commits) ≥ B:
+            full ΔΦ suite of current vs checkpoint;  REJECT ⇒ rollback to the checkpoint
+```
+
+The held-out result was that routing as a whole **did not help** under the pre-registered rule on either system:
+
+* curve fit: severe 1 → 5, but final MSE 0.897 → 0.661 and 16/16 runs reached target
+* TSP: severe 0 → 1, and the median final ratio stayed at the starting 1.177, because tier rollbacks undid accumulated progress
+
+Of the parts on their own, tier on the curve fit was the safest arm in the benchmark (0 severe regressions, MSE 0.959), and phase on TSP recovered the 3.0 quality (1.047) with invariants on.
+
 ## Complexity
 
 | Operation | Cost |
@@ -159,6 +204,8 @@ The 2.6 probes and checks had 8–16 cities, while deployment instances have up 
 - **Governed invariant:** in governed arms, no edit with a verdict other than APPROVE is ever committed.
 
 ## Non-guarantees
+
+- The invariant gate is only as good as the declared invariants. It checks exact equality on the inputs the invariant itself evaluates (3.1.0), and says nothing about properties nobody declared.
 
 - **Not a correctness or safety proof.** H7 bounds the *fraction* of probes with large drift. An edit that is wrong but changes little passes. In 2.4.0, 639 governed commits still worsened held-out error.
 - **Not a crash detector.** On the ungoverned trajectory, the gate would have approved 20 of 23 breaking edits. Use the validity pre-gate, but note that validity only covers the inputs it checks: on held-out seeds, validity-only still committed 10 breaking edits.

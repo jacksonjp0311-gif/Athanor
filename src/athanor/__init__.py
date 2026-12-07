@@ -4,7 +4,7 @@ Public API (3.0.0)::
 
     from athanor import Governor, govern
 """
-__version__ = "3.0.0"
+__version__ = "3.1.0"
 
 from .governor import Decision, Governor, GovernorError, GovernResult, govern  # noqa: E402
 
