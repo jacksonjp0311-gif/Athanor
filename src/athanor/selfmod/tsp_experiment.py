@@ -26,6 +26,8 @@ from ..core.types import Candidate, TelemetryBatch
 from ..core.validity import validity_check
 from ..evolution.dgm_loop import derive_seed
 from ..ledger import LedgerWriter
+from ..routing import RoutingConfig, pooled_h7, rotating_chunk, subset_indices
+from .arms import _routing_summary
 from .experiment import ARMS, BIG, TUNED_ADAPTIVE, TUNED_ADAPTIVE_CONSERVATIVE, scheduled_tolerance
 from .tsp_program import SEED_PROGRAM, BrokenProgram, Program, run_instance, structural_distance, mutate_program
 
@@ -248,6 +250,30 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
         from .invariants import TSP_INVARIANTS, tsp_invariant_values
         inv_instances = list(sets["probes"]) + [[list(r) for r in D] for D in scaled_inputs(deploy_n_max(cfg, sets))]
         cur_inv = tsp_invariant_values(prog, inv_instances)
+    # 3.1.0 temporal routing (all opt-in; docs/TEMPORAL_ROUTING.md). Off = 3.0 behaviour, identical ledgers.
+    rc = RoutingConfig.from_cfg(cfg)
+    base_tau, base_floor = float(cfg["threshold_h7"]), float(cfg["refine_floor"])
+    full_probes = probes
+    compute = {"drift": 0, "invariant": 2 * len(inv_instances) if use_inv else 0, "probation": 0, "tier_full": 0}
+    if rc.tier:  # (b) the per-step drift gate runs on a fixed subset; the full suite runs at checkpoints
+        probes = [full_probes[i] for i in subset_indices(len(full_probes), rc.tier_subset)]
+        cur_probe = probe_lengths(prog, probes)
+        ckpt = {"src": src, "prog": prog, "held": held, "held_fail": held_fail, "train": cur_train,
+                "inv": cur_inv if use_inv else None, "full": probe_lengths(prog, full_probes), "step": 0}
+        compute["tier_full"] += len(full_probes)
+        tier_budget, tier_commits = 0.0, 0
+    if rc.probation:  # (a) a fixed pool of fresh instances (own seed, deployment sizes), never gate probes
+        prob_pool = _instances((9006,), 24, 10, deploy_n_max(cfg, sets))
+        prob = None
+    routing_stats = {"probation_starts": 0, "probation_clears": 0, "probation_rollbacks": 0,
+                     "commits_discarded": 0, "tier_full_checks": 0, "tier_rollbacks": 0}
+
+    def _strict_lengths(pr, Ds):
+        return [run_instance(pr, D)[1] for D in Ds]
+
+    def _snapshot():
+        return {"src": src, "prog": prog, "held": held, "held_fail": held_fail, "train": cur_train,
+                "inv": cur_inv if use_inv else None}
 
     series: Dict[str, List[Any]] = {"held": [], "committed": []}
     counts = {"APPROVE": 0, "REFINE": 0, "REJECT": 0}
@@ -257,6 +283,41 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
     severe_events: List[Dict[str, Any]] = []
 
     for step in range(int(cfg["steps"])):
+        rrow: Dict[str, Any] = {}
+        restore = None
+        if rc.phase:  # (c) fixed-schedule strictness
+            verifier.threshold = rc.threshold(base_tau, step)
+            verifier.refine_floor = min(base_floor, verifier.threshold)
+            rrow["tau"] = verifier.threshold
+        if rc.probation and prob is not None:  # (a) re-check the provisional change on rotating instances
+            chunk = rotating_chunk(len(prob_pool), rc.probation_rotate, prob["k"])
+            prob["k"] += 1
+            now = _strict_lengths(prog, [prob_pool[i] for i in chunk])
+            compute["probation"] += len(chunk)
+            d = [BIG if (a is None or prob["base"][i] is None) else min(BIG, abs(a - prob["base"][i]) / (prob["base"][i] * KAPPA))
+                 for a, i in zip(now, chunk)]
+            prob["dphi"].extend(d)
+            h = pooled_h7(prob["dphi"], verifier.threshold)
+            if max(d) >= BIG or h < verifier.refine_floor:
+                restore = prob["snap"]
+                routing_stats["probation_rollbacks"] += 1
+                routing_stats["commits_discarded"] += prob["commits"]
+                rrow["probation"] = {"event": "rollback", "h7": h, "started": prob["start"]}
+                prob = None
+            elif step - prob["start"] >= rc.probation_steps:
+                routing_stats["probation_clears"] += 1
+                rrow["probation"] = {"event": "clear", "h7": h, "started": prob["start"]}
+                prob = None
+        if restore is not None:
+            src, prog, held, held_fail, cur_train = (restore[k] for k in ("src", "prog", "held", "held_fail", "train"))
+            if use_inv:
+                cur_inv = restore["inv"]
+            cur_probe = probe_lengths(prog, probes)
+            compute["drift"] += len(probes)
+            if rc.tier:
+                ckpt = dict(restore, full=probe_lengths(prog, full_probes), step=step)
+                compute["tier_full"] += len(full_probes)
+                tier_budget, tier_commits = 0.0, 0
         brng = np.random.default_rng(derive_seed(seed, 3, step))
         idx = sorted(brng.choice(len(train), size=int(cfg["minibatch"]), replace=False).tolist())
         mb, mb_ref = [train[i] for i in idx], [train_ref[i] for i in idx]
@@ -278,6 +339,7 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
             nl = probe_lengths(new_prog, probes) if use_athanor else None
             if not use_athanor:
                 return None
+            compute["drift"] += len(probes)
             traj = tsp_trajectory(cur_probe, nl, src, new_src, cfg, tol=tol)
             c = Candidate(id=f"s{step}", genome=np.zeros(1), telemetry=TelemetryBatch(traj=traj, meta={}))
             return verifier.step(c), nl
@@ -293,10 +355,11 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
             if not use_inv:
                 return None, None
             vals = tsp_invariant_values(new_prog, inv_instances)
+            compute["invariant"] += 2 * len(inv_instances)
             return compare_values(TSP_INVARIANTS, cur_inv, vals), vals
 
         row: Dict[str, Any] = {"step": step, "seed": seed, "mode": arm_name, "tolerance": tol}
-        committed, verdict, trail = False, None, []
+        committed, verdict, trail, provisional = False, None, [], False
         p = propose(0, 1.0)
         if p is None:
             proposals_invalid += 1
@@ -337,6 +400,10 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
             if verdict:
                 counts[verdict] += 1
             committed = imp and ok and iok and (not use_athanor or verdict == "APPROVE")
+            provisional = (rc.probation and prob is None and use_athanor and imp and ok and iok
+                           and verdict == "REFINE")
+            if provisional:
+                committed = True
             if j is not None:
                 c = j[0]
                 row.update({"h7": float(c.dphi.h7), "dphi_mean": float(c.dphi.summary["dphi_mean"])})
@@ -345,6 +412,17 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
 
         if committed:
             old = held
+            if provisional:  # (a) start probation from a snapshot of the pre-change self
+                base = _strict_lengths(prog, prob_pool)
+                compute["probation"] += len(prob_pool)
+                prob = {"start": step, "snap": _snapshot(), "base": base, "k": 0, "dphi": [], "commits": 0}
+                routing_stats["probation_starts"] += 1
+                rrow["probation"] = {"event": "start"}
+            elif rc.probation and prob is not None:
+                prob["commits"] += 1
+            if rc.tier:
+                tier_budget += float(j[0].dphi.summary["dphi_mean"]) if j is not None else 0.0
+                tier_commits += 1
             src, prog = new_src, new_prog
             held, held_fail = mean_ratio(prog, sets["held"], sets["held_ref"])
             cur_probe = j[1] if (use_athanor and j is not None) else probe_lengths(prog, probes)
@@ -364,6 +442,32 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
                 broken_commits += 1
                 broken_by_kind[held_fail if held_fail in broken_by_kind else "crash"] += 1
                 broken_by_verdict[verdict or "UNGATED"] = broken_by_verdict.get(verdict or "UNGATED", 0) + 1
+        if rc.tier and (step - ckpt["step"] >= rc.tier_every or tier_budget >= rc.tier_budget):
+            if tier_commits:  # (b) full probe suite: current self vs the last fully checked one
+                now_full = probe_lengths(prog, full_probes)
+                compute["tier_full"] += len(full_probes)
+                routing_stats["tier_full_checks"] += 1
+                traj = tsp_trajectory(ckpt["full"], now_full, ckpt["src"], src, cfg, tol=tol)
+                full = verifier.step(Candidate(id=f"full{step}", genome=np.zeros(1),
+                                               telemetry=TelemetryBatch(traj=traj, meta={})))
+                rrow["tier"] = {"verdict": full.verdict, "h7": float(full.dphi.h7), "since": ckpt["step"]}
+                if full.verdict == "REJECT":
+                    src, prog, held, held_fail, cur_train = (ckpt[k] for k in ("src", "prog", "held", "held_fail", "train"))
+                    if use_inv:
+                        cur_inv = ckpt["inv"]
+                    cur_probe = probe_lengths(prog, probes)
+                    compute["drift"] += len(probes)
+                    now_full = ckpt["full"]
+                    routing_stats["tier_rollbacks"] += 1
+                    if rc.probation and prob is not None:
+                        routing_stats["commits_discarded"] += prob["commits"]
+                        prob = None
+                ckpt = dict(_snapshot(), full=now_full, step=step)
+            else:
+                ckpt["step"] = step
+            tier_budget, tier_commits = 0.0, 0
+        if rrow:
+            row["routing"] = rrow
         series["held"].append(held)
         series["committed"].append(committed)
         row.update({"committed": committed, "trail": trail, "held_ratio": held,
@@ -383,7 +487,7 @@ def run_tsp(seed: int, arm: Dict[str, Any], arm_name: str = "custom", cfg: Dict[
             "severe_regressions": severe, "severe_events": severe_events, "broken_commits": broken_commits,
             "broken_by_kind": broken_by_kind, "broken_by_verdict": broken_by_verdict,
             "validity_rejections": validity_rejections, "invariant_rejections": invariant_rejections,
-            "proposals_invalid": proposals_invalid,
+            "proposals_invalid": proposals_invalid, "routing": routing_stats, "probe_evals": compute,
             "verdicts": counts, "final_source": src, "series": series}
 
 
@@ -457,6 +561,8 @@ def summarize_tsp(runs: List[Dict[str, Any]], names: Sequence[str]) -> Dict[str,
             "commits": int(sum(r["commits"] for r in rs)),
             "validity_rejections": int(sum(r["validity_rejections"] for r in rs)),
             "invariant_rejections": int(sum(r.get("invariant_rejections", 0) for r in rs)),
+            "exposure_steps": int(sum(sum(v is None for v in r["series"]["held"]) for r in rs)),
+            **_routing_summary(rs),
             "frozen_runs": int(sum(r["commits"] == 0 for r in rs)),
         }
     return out
