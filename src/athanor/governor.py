@@ -30,7 +30,7 @@ when its drift is at most 1/τ − 1 ≈ 0.43 × ``scale``.
 ``scale`` is the size of a behaviour change you would call "one unit" (e.g. the output's standard
 deviation, or 10 % of a typical score). It is the one setting you must choose for your program.
 
-Gate order: validity ``check`` → invariants (exact equality, discrete) → drift ΔΦ → C → H7 (continuous).
+Gate order: validity ``check`` → invariants (exact equality, discrete) → (optional leaky accumulator) → drift ΔΦ → C → H7 (continuous).
 With no invariants declared the result is bit-identical to 3.0.0 (verdicts, decision records, ledgers).
 """
 from __future__ import annotations
@@ -44,6 +44,7 @@ import numpy as np
 
 from .agents.verifier_agent import VerifierAgent
 from .core.invariants import InvariantError, InvariantSet, ledger_entry
+from .core.leaky_gate import LeakyDriftGate
 from .core.types import Candidate, TelemetryBatch
 
 BIG = 1e3
@@ -119,7 +120,8 @@ class Governor:
     """ATHANOR's gate for one program family. Stateless apart from its settings."""
 
     def __init__(self, probe: Callable[[Any], Sequence[float]], *, scale: float = 1.0, threshold: float = 0.70,
-                 refine_floor: float = 0.50, check: Optional[Callable[[Any], Any]] = None, invariants=None):
+                 refine_floor: float = 0.50, check: Optional[Callable[[Any], Any]] = None, invariants=None,
+                 leaky: Optional[dict] = None):
         if not callable(probe):
             raise GovernorError("probe must be a callable: probe(program) -> list of numbers")
         if check is not None and not callable(check):
@@ -138,6 +140,7 @@ class Governor:
         self.probe, self.check = probe, check
         self.scale, self.threshold, self.refine_floor = float(scale), float(threshold), float(refine_floor)
         self._verifier = VerifierAgent(threshold_h7=self.threshold, refine_floor=self.refine_floor)
+        self.leaky = LeakyDriftGate(**leaky) if leaky else None
 
     def is_valid(self, program: Any) -> bool:
         if self.check is None:
@@ -170,7 +173,7 @@ class Governor:
         """Gate one edit ``current → candidate``.
 
         Order: the validity check (if any), then the invariants (if any; a changed value is a hard
-        REJECT and the drift gate is not consulted), then ΔΦ → C → H7."""
+        REJECT and the drift gate is not consulted), then optional leaky accumulator, then ΔΦ → C → H7."""
         valid = self.is_valid(candidate) if self.check is not None else None
         if valid is False:
             return Decision("REJECT", 0.0, BIG, BIG, "validity check failed", valid=False, tolerance=tolerance)
@@ -184,6 +187,12 @@ class Governor:
                                 valid=valid, tolerance=float(tolerance), invariants=inv)
         cur = current_probe if current_probe is not None else _probe_vector(self.probe, current)
         new = candidate_probe if candidate_probe is not None else _probe_vector(self.probe, candidate)
+        if self.leaky is not None and cur is not None and new is not None:
+            max_d = float(np.max(np.abs(new - cur) / (self.scale * float(tolerance))))
+            allowed, reason = self.leaky.step(max_d)
+            if not allowed:
+                return Decision("REJECT", 0.0, max_d, max_d, f"leaky gate: {reason}", valid=valid,
+                                tolerance=float(tolerance), invariants=inv)
         traj = self.trajectory(cur, new, tolerance)
         c = self._verifier.step(Candidate(id="edit", genome=np.zeros(1), telemetry=TelemetryBatch(traj=traj, meta={})))
         dphi = np.asarray(c.dphi.dphi, dtype=float)
@@ -196,7 +205,7 @@ def govern(initial: Any, propose: Callable[[Any, np.random.Generator, float], An
            evaluate: Callable[[Any], float], probe: Callable[[Any], Sequence[float]], *, steps: int = 100,
            seed: int = 0, scale: float = 1.0, threshold: float = 0.70, refine_floor: float = 0.50,
            refine_attempts: int = 2, check: Optional[Callable[[Any], Any]] = None, ledger: Optional[str] = None,
-           governed: bool = True, invariants=None) -> GovernResult:
+           governed: bool = True, invariants=None, leaky: Optional[dict] = None) -> GovernResult:
     """Run a governed self-modification loop.
 
     Each step: ``propose`` an edit; keep it only if ``evaluate`` improves, the optional ``check``
@@ -210,12 +219,14 @@ def govern(initial: Any, propose: Callable[[Any, np.random.Generator, float], An
     when governed, never committed). Each gated row then records ``invariants``: the broken names
     and the candidate's value digests, so the ledger replays deterministically. Ungoverned runs
     still record the check but commit anyway (the baseline).
+
+    ``leaky``: optional dict with keys rho, h, barrier to enable the ρ-bounded accumulator.
     """
     for name, fn in (("propose", propose), ("evaluate", evaluate)):
         if not callable(fn):
             raise GovernorError(f"{name} must be a callable")
     gov = Governor(probe, scale=scale, threshold=threshold, refine_floor=refine_floor, check=check,
-                   invariants=invariants)
+                   invariants=invariants, leaky=leaky)
     cur_probe = _probe_vector(probe, initial)
     if cur_probe is None:
         raise GovernorError("the initial program fails probe() (crash or non-finite output); "
